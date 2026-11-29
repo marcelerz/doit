@@ -31,9 +31,10 @@ test.describe("Rich text: blocks", () => {
       await heading.evaluate((element) => window.getSelection()!.selectAllChildren(element));
 
       await toolbarButton(body, "Inline Code (type `text`)").click();
+      await page.keyboard.type("x");
 
       expect(await heading.innerHTML()).toBe(before);
-      await expect(body.locator("code")).toHaveCount(1);
+      await expect(body.locator("code")).toHaveText("x");
     });
   });
 

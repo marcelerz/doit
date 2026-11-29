@@ -18,7 +18,6 @@ import {
   getSelectionOffsets,
   setSelectionOffsets,
   getRangeIn,
-  placeCaretAtEnd,
   insertHtmlAtCaret,
   insertTextAtCaret,
 } from "../selection";
@@ -265,59 +264,6 @@ describe("getRangeIn", () => {
   });
 });
 
-describe("placeCaretAtEnd", () => {
-  it("puts the caret after the text, so typing continues the line", () => {
-    const editor = editorWith("<h1>existing</h1>");
-    const header = editor.querySelector("h1")!;
-
-    placeCaretAtEnd(header);
-
-    const range = window.getSelection()!.getRangeAt(0);
-    expect(range.startContainer).toBe(header.firstChild);
-    expect(range.startOffset).toBe(8);
-  });
-
-  it("uses the last child, not the first, when the block has several", () => {
-    const editor = editorWith("<li><b>Bold</b> tail</li>");
-    const li = editor.querySelector("li")!;
-
-    placeCaretAtEnd(li);
-
-    const range = window.getSelection()!.getRangeAt(0);
-    expect(range.startContainer.textContent).toBe(" tail");
-    expect(range.startOffset).toBe(5);
-  });
-
-  it("sits before a placeholder br rather than after it", () => {
-    // A block holding only <br> is empty; a caret after the br would show up
-    // on a second line the user never made.
-    const editor = editorWith("<blockquote><br></blockquote>");
-    const quote = editor.querySelector("blockquote")!;
-
-    placeCaretAtEnd(quote);
-
-    const range = window.getSelection()!.getRangeAt(0);
-    expect(range.startContainer).toBe(quote);
-    expect(range.startOffset).toBe(0);
-  });
-
-  it("sits at the end of an element with no children", () => {
-    const editor = editorWith("<div></div>");
-    const block = editor.querySelector("div")!;
-
-    placeCaretAtEnd(block);
-
-    const range = window.getSelection()!.getRangeAt(0);
-    expect(range.startContainer).toBe(block);
-    expect(range.startOffset).toBe(0);
-  });
-});
-
-/**
- * These replace document.execCommand("insertHTML"), which is deprecated and
- * normalises whatever it is handed. Sanitising happens in the caller, so what
- * arrives here is inserted as given.
- */
 describe("insertHtmlAtCaret", () => {
   it("inserts at the caret and leaves the caret after it", () => {
     const editor = editorWith("<div>abcdef</div>");

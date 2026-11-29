@@ -63,19 +63,6 @@ export function ensureEditable(element: HTMLElement): void {
   element.replaceChildren(document.createElement("br"));
 }
 
-/** Collapse the selection onto one position. */
-function collapseTo(selection: Selection, node: Node, offset: number): void {
-  const range = document.createRange();
-  try {
-    range.setStart(node, offset);
-  } catch {
-    return;
-  }
-  range.collapse(true);
-  selection.removeAllRanges();
-  selection.addRange(range);
-}
-
 export interface SelectionOffsets {
   start: number;
   end: number;
@@ -206,30 +193,6 @@ export function setSelectionOffsets(editor: HTMLElement, offsets: SelectionOffse
 export function placeCaretAtContentEnd(element: HTMLElement): void {
   const end = Number.MAX_SAFE_INTEGER;
   setSelectionOffsets(element, { start: end, end, backward: false });
-}
-
-/**
- * Put the caret after an element's text, so typing continues the line.
- *
- * The block conversions each rebuild their block and then have to say where the
- * caret went. They said it five different ways, and two of them said "at the
- * start", which is why typing "# " in front of existing text used to leave the
- * next character before it.
- */
-export function placeCaretAtEnd(element: HTMLElement): void {
-  const selection = window.getSelection();
-  if (!selection) return;
-
-  const last = element.lastChild;
-  if (last && last.nodeType === Node.TEXT_NODE) {
-    collapseTo(selection, last, last.textContent?.length || 0);
-  } else if (last && last.nodeName === "BR") {
-    // A lone <br> is the placeholder keeping an empty block from collapsing.
-    // The caret belongs before it, or the block renders one line too tall.
-    collapseTo(selection, element, element.childNodes.length - 1);
-  } else {
-    collapseTo(selection, element, element.childNodes.length);
-  }
 }
 
 /** Put a fragment where the caret is, replacing the selection, caret after it. */

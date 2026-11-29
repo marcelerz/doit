@@ -540,10 +540,10 @@ describe("the toolbar acts on its own editor", () => {
     document.body.appendChild(heading);
     window.getSelection()!.selectAllChildren(heading);
 
-    fireEvent.click(within(bodyToolbar).getByTitle("Inline Code (type `text`)"));
+    fireEvent.click(within(bodyToolbar).getByTitle("Bullet List (type - )"));
 
     expect(heading.innerHTML).toBe("DoIt");
-    expect(body.querySelector("code")).not.toBeNull();
+    expect(body.innerHTML).toBe("<ul><li>note body</li></ul>");
     heading.remove();
   });
 });
@@ -815,13 +815,89 @@ describe("inline code", () => {
     expect(onChange).toHaveBeenCalled();
   });
 
-  it("leaves an empty code element to type into when nothing is selected", () => {
-    render(<RichTextEditor value="text" onChange={jest.fn()} alwaysEditable />);
+  /**
+   * Type the way a browser does: a cancelable beforeinput, then -- unless the
+   * editor took it -- the text goes in at the caret and input fires.
+   */
+  function typeChars(text: string): void {
+    for (const data of text) {
+      const before = new InputEvent("beforeinput", { inputType: "insertText", data, bubbles: true, cancelable: true });
+      editor().dispatchEvent(before);
+      if (before.defaultPrevented) continue;
+      const range = window.getSelection()!.getRangeAt(0);
+      const node = range.startContainer;
+      if (node.nodeType === Node.TEXT_NODE) {
+        (node as Text).insertData(range.startOffset, data);
+        window.getSelection()!.collapse(node, range.startOffset + data.length);
+      } else {
+        const textNode = document.createTextNode(data);
+        range.insertNode(textNode);
+        window.getSelection()!.collapse(textNode, data.length);
+      }
+      fireEvent(editor(), new InputEvent("input", { inputType: "insertText", data, bubbles: true }));
+    }
+  }
+
+  it("turns `text` into code the moment the closing backtick lands, not a frame later", () => {
+    // Waiting a frame missed it whenever the next character came first.
+    render(<RichTextEditor value="<div>run</div>" onChange={jest.fn()} alwaysEditable />);
+    caretAt(3);
+
+    typeChars(" `npm`b");
+
+    expect(editor().innerHTML).toBe("<div>run <code>npm</code>b</div>");
+  });
+
+  it("puts what is typed after a closing backtick outside the code", () => {
+    render(<RichTextEditor value="<div>x</div>" onChange={jest.fn()} alwaysEditable />);
+    caretAt(1);
+
+    typeChars("`a` now");
+
+    // The space comes first, at the end of the line, so it goes in as a
+    // non-breaking space: an ordinary one would collapse and be dropped.
+    expect(editor().innerHTML).toBe("<div>x<code>a</code>&nbsp;now</div>");
+  });
+
+  it("types after a selection the Code button wrapped, not into it", () => {
+    render(<RichTextEditor value="<div>call fn</div>" onChange={jest.fn()} alwaysEditable />);
+    const text = editor().querySelector("div")!.firstChild!;
+    window.getSelection()!.setBaseAndExtent(text, 5, text, 7);
+
+    fireEvent.click(screen.getByTitle("Inline Code (type `text`)"));
+    typeChars("()");
+
+    expect(editor().innerHTML).toBe("<div>call <code>fn</code>()</div>");
+  });
+
+  it("steps out of a code span on → at its end", () => {
+    render(<RichTextEditor value="<div><code>code</code></div>" onChange={jest.fn()} alwaysEditable />);
+    window.getSelection()!.collapse(editor().querySelector("code")!.firstChild, 4);
+
+    fireEvent.keyDown(editor(), { key: "ArrowRight" });
+    typeChars("!");
+
+    expect(editor().innerHTML).toBe("<div><code>code</code>!</div>");
+  });
+
+  it("starts a code span with the next typed text when nothing is selected, storing no zero-width space", () => {
+    render(<RichTextEditor value="<div>see </div>" onChange={jest.fn()} alwaysEditable />);
     caretAt(4);
 
     fireEvent.click(screen.getByTitle("Inline Code (type `text`)"));
+    expect(editor().innerHTML).toBe("<div>see </div>");
+    typeChars("fn");
 
-    // A zero-width space, so the element has somewhere for the caret to sit.
-    expect(editor().querySelector("code")?.textContent).toBe("​");
+    expect(editor().innerHTML).toBe("<div>see <code>fn</code></div>");
+    expect(editor().innerHTML).not.toContain("\u200B");
+  });
+
+  it("takes a code span away again when the caret is inside it", () => {
+    render(<RichTextEditor value="<div>a <code>b</code></div>" onChange={jest.fn()} alwaysEditable />);
+    window.getSelection()!.collapse(editor().querySelector("code")!.firstChild, 1);
+
+    fireEvent.click(screen.getByTitle("Inline Code (type `text`)"));
+
+    expect(editor().innerHTML).toBe("<div>a b</div>");
   });
 });

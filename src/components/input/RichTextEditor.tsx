@@ -6,28 +6,31 @@ import {
   setSelectionOffsets,
   getRangeIn,
   placeCaretAtContentEnd,
-  placeCaretAtEnd,
   insertHtmlAtCaret,
   insertTextAtCaret,
 } from "@/utils/richText/selection";
 import { applyMarkdownTrigger, setBlockType, type BlockType } from "@/utils/richText/blocks";
 import { tidyAfterNativeEdit } from "@/utils/richText/normalize";
 import {
+  codeEndingAtCaret,
+  convertInlineCode,
+  insertCodeAtCaret,
+  insertTextAfter,
+  isCaretAtCodeEnd,
+  toggleInlineCode,
+} from "@/utils/richText/inlineCode";
+import {
   handleEnter,
   deleteSelection,
   insertLineBreak,
   handleBackspace,
   handleListIndent,
-  convertInlineCode,
   toggleCheckbox,
   toggleCheckboxInHtml,
 } from "@/utils/richText/keyHandlers";
 import { LinkPattern } from "@/types/linkPattern";
 import { processLinkPatternsInHtml } from "@/utils/linkPatternUtils";
 import { LinkIcon } from "@/components/shared/Icons";
-import { createLogger } from "@/utils/logger";
-
-const log = createLogger("RichTextEditor");
 
 /** Shared empty default, so the display memo is not defeated by a fresh []. */
 const NO_LINK_PATTERNS: LinkPattern[] = [];
@@ -93,8 +96,16 @@ export default function RichTextEditor({
   const savedSelectionRef = useRef<{ range: Range; timestamp: number } | null>(null);
   const SELECTION_STALE_MS = 30000;
 
-  // Refs for race condition fixes
-  const pendingInlineCodeRef = useRef<number | null>(null);
+  /**
+   * Inline code state. `codeExitRef` is a code span whose end the caret is at
+   * and which the next typed text goes after rather than into; `codeArmRef` is
+   * where the Code button was pressed on a caret, so the next typed text there
+   * starts a code span.
+   */
+  const codeExitRef = useRef<HTMLElement | null>(null);
+  const codeArmRef = useRef<number | null>(null);
+  const handleBeforeInputRef = useRef<(event: InputEvent) => void>(() => {});
+
   const onChangeTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const isToolbarInteractionRef = useRef(false);
   const DEBOUNCE_MS = 150;
@@ -115,7 +126,11 @@ export default function RichTextEditor({
   /** A newly mounted contenteditable holds nothing, whatever `value` says. */
   const attachEditor = useCallback((node: HTMLDivElement | null) => {
     editorRef.current = node;
-    if (node) domValueRef.current = null;
+    if (!node) return;
+    domValueRef.current = null;
+    const onBeforeInput = (event: Event) => handleBeforeInputRef.current(event as InputEvent);
+    node.addEventListener("beforeinput", onBeforeInput);
+    return () => node.removeEventListener("beforeinput", onBeforeInput);
   }, []);
 
   /**
@@ -203,6 +218,12 @@ export default function RichTextEditor({
       const editor = editorRef.current;
       const range = editor ? getRangeIn(editor) : null;
       if (range) lastRangeRef.current = range.cloneRange();
+      // The inline code states hold only while the caret stays put.
+      if (editor && codeExitRef.current && !isCaretAtCodeEnd(editor, codeExitRef.current)) codeExitRef.current = null;
+      if (editor && codeArmRef.current !== null) {
+        const offsets = getSelectionOffsets(editor);
+        if (!offsets || offsets.start !== offsets.end || offsets.start !== codeArmRef.current) codeArmRef.current = null;
+      }
     };
     document.addEventListener("selectionchange", remember);
     return () => document.removeEventListener("selectionchange", remember);
@@ -234,9 +255,6 @@ export default function RichTextEditor({
   useEffect(() => {
     return () => {
       savedSelectionRef.current = null;
-      if (pendingInlineCodeRef.current !== null) {
-        cancelAnimationFrame(pendingInlineCodeRef.current);
-      }
       if (onChangeTimeoutRef.current) {
         clearTimeout(onChangeTimeoutRef.current);
         onChangeTimeoutRef.current = null;
@@ -412,42 +430,50 @@ export default function RichTextEditor({
     }
   };
 
-  // Insert inline code at cursor
+  /** The Code button: wrap the selection, unwrap a span, or arm the next typing as code. */
   const insertInlineCode = () => {
     const editor = prepareToolbarAction();
     if (!editor) return;
-
-    const selection = window.getSelection();
-    if (!selection || selection.rangeCount === 0) return;
-
-    const selectedText = selection.toString();
-    const range = selection.getRangeAt(0).cloneRange();
-
-    const code = document.createElement("code");
-    if (selectedText !== "") {
-      code.textContent = selectedText;
-      range.deleteContents();
-    } else {
-      // A zero-width space, so the element has somewhere for a caret to sit.
-      code.textContent = "\u200B";
+    const result = toggleInlineCode(editor);
+    if (result.kind === "armed") {
+      codeArmRef.current = getSelectionOffsets(editor)?.start ?? null;
+      return;
     }
-    range.insertNode(code);
-
-    if (selectedText !== "") {
-      // After the element: the wrapping is done, so typing carries on in plain
-      // text. With nothing selected the caret belongs inside it instead --
-      // the point of the button then is to type code next.
-      const after = document.createRange();
-      after.setStartAfter(code);
-      after.collapse(true);
-      selection.removeAllRanges();
-      selection.addRange(after);
-    } else {
-      placeCaretAtEnd(code);
-    }
-
-    emitChange();
+    if (result.kind === "wrapped") codeExitRef.current = result.code;
+    if (result.kind !== "none") emitChange();
   };
+
+  /**
+   * Typed text at a remembered code position: after the span, or as a new span.
+   * A native listener, because React's onBeforeInput has no inputType.
+   */
+  const handleBeforeInput = (event: InputEvent) => {
+    const editor = editorRef.current;
+    if (!editor || event.inputType !== "insertText" || !event.data) return;
+
+    const armedAt = codeArmRef.current;
+    codeArmRef.current = null;
+    if (armedAt !== null) {
+      const offsets = getSelectionOffsets(editor);
+      if (offsets && offsets.start === armedAt && offsets.end === armedAt) {
+        event.preventDefault();
+        insertCodeAtCaret(editor, event.data);
+        emitChange();
+        return;
+      }
+    }
+
+    const exit = codeExitRef.current;
+    if (exit && isCaretAtCodeEnd(editor, exit)) {
+      event.preventDefault();
+      codeExitRef.current = null;
+      insertTextAfter(exit, event.data);
+      emitChange();
+    }
+  };
+  useEffect(() => {
+    handleBeforeInputRef.current = handleBeforeInput;
+  });
 
   return (
     <div className="relative">
@@ -756,8 +782,14 @@ export default function RichTextEditor({
             onInput={(e) => {
               // After the browser's own delete: unwrap the styled spans it adds
               // when blocks join, and repair a checklist item it broke.
-              const inputType = (e.nativeEvent as InputEvent).inputType ?? "";
+              const native = e.nativeEvent as InputEvent;
+              const inputType = native.inputType ?? "";
               if (inputType.startsWith("delete") && editorRef.current) tidyAfterNativeEdit(editorRef.current);
+              // The backtick shortcut, once the closing backtick is in.
+              if (inputType === "insertText" && native.data === "`" && editorRef.current) {
+                const code = convertInlineCode(editorRef.current);
+                if (code) codeExitRef.current = code;
+              }
               emitChange();
             }}
             onBlur={(e) => {
@@ -895,27 +927,15 @@ export default function RichTextEditor({
               return;
             }
 
-            // Handle backtick key - check for inline code completion
-            if (e.key === "`" && editorRef.current) {
-              // Cancel any pending inline code conversion
-              if (pendingInlineCodeRef.current !== null) {
-                cancelAnimationFrame(pendingInlineCodeRef.current);
+            // → at the end of a code span steps out of it, the first time,
+            // without moving: the next typed text goes after the span.
+            if (e.key === "ArrowRight" && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey && editorRef.current) {
+              const code = codeEndingAtCaret(editorRef.current);
+              if (code && codeExitRef.current !== code) {
+                e.preventDefault();
+                codeExitRef.current = code;
+                return;
               }
-
-              // Let the character be inserted first, then check for pattern
-              pendingInlineCodeRef.current = requestAnimationFrame(() => {
-                pendingInlineCodeRef.current = null;
-                try {
-                  if (editorRef.current) {
-                    const converted = convertInlineCode(editorRef.current);
-                    if (converted) {
-                      emitChange();
-                    }
-                  }
-                } catch (error) {
-                  log.error("Failed to convert inline code:", error);
-                }
-              });
             }
           }}
           style={{ minHeight, maxHeight }}

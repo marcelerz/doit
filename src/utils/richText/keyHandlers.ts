@@ -8,7 +8,6 @@
  */
 
 import {
-  getValidatedSelection,
   ensureEditable,
   getRangeIn,
   getSelectionOffsets,
@@ -365,58 +364,6 @@ export function handleListIndent(editor: HTMLDivElement, indent: boolean): boole
   }
 
   setSelectionOffsets(editor, offsets);
-  return true;
-}
-
-// Convert inline code with backticks (`) - standard markdown style
-export function convertInlineCode(editor: HTMLDivElement): boolean {
-  const validated = getValidatedSelection(editor);
-  if (!validated) return false;
-
-  const { selection, range } = validated;
-  const node = range.startContainer;
-  if (node.nodeType !== Node.TEXT_NODE) return false;
-
-  const text = node.textContent || "";
-  const cursorPos = range.startOffset;
-
-  // Look for pattern: `text` (backticks)
-  // The cursor is just after the closing backtick
-  const textUpToCursor = text.substring(0, cursorPos);
-  const match = textUpToCursor.match(/`([^`]+)`$/);
-  if (!match) return false;
-
-  const codeText = match[1];
-  const matchStart = cursorPos - match[0].length;
-
-  // Create the code element
-  const code = document.createElement("code");
-  code.textContent = codeText;
-
-  // Replace the matched text with the code element
-  const beforeText = document.createTextNode(text.substring(0, matchStart));
-  const afterText = document.createTextNode(text.substring(cursorPos));
-
-  const parent = node.parentNode;
-  if (!parent) return false;
-
-  try {
-    parent.insertBefore(beforeText, node);
-    parent.insertBefore(code, node);
-    parent.insertBefore(afterText, node);
-    parent.removeChild(node);
-  } catch {
-    // DOM operation failed, likely due to node being detached
-    return false;
-  }
-
-  // Position cursor after the code element
-  const newRange = document.createRange();
-  newRange.setStartAfter(code);
-  newRange.collapse(true);
-  selection.removeAllRanges();
-  selection.addRange(newRange);
-
   return true;
 }
 

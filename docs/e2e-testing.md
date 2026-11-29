@@ -80,7 +80,9 @@ e2e/
 │   ├── persistence-settings.spec.ts
 │   ├── regressions.spec.ts
 │   ├── reviews-workflow.spec.ts
+│   ├── rich-text-blocks.spec.ts
 │   ├── rich-text-editor.spec.ts
+│   ├── rich-text-inline.spec.ts
 │   ├── smart-input-search.spec.ts
 │   ├── sprints-workflow.spec.ts
 │   ├── time-reports.spec.ts
