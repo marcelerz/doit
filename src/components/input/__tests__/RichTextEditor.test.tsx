@@ -901,3 +901,80 @@ describe("inline code", () => {
     expect(editor().innerHTML).toBe("<div>a b</div>");
   });
 });
+
+describe("undo and redo", () => {
+  const press = (key: string, modifiers: { shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean } = { metaKey: true }) =>
+    fireEvent.keyDown(editor(), { key, ...modifiers });
+
+  it("undoes a block conversion and gives the text back, then redoes it", () => {
+    // The browser's own undo replayed its steps against a document the
+    // editor had changed under it, and deleted the line instead.
+    render(<RichTextEditor value="" onChange={jest.fn()} alwaysEditable />);
+    typeInto("<div>intro</div>");
+    caretAt(5);
+    fireEvent.click(screen.getByTitle("Bullet List (type - )"));
+    expect(editor().innerHTML).toBe("<ul><li>intro</li></ul>");
+
+    press("z");
+    expect(editor().innerHTML).toBe("<div>intro</div>");
+
+    press("z", { metaKey: true, shiftKey: true });
+    expect(editor().innerHTML).toBe("<ul><li>intro</li></ul>");
+  });
+
+  it("undoes a paste without taking the typing before it", () => {
+    render(<RichTextEditor value="" onChange={jest.fn()} alwaysEditable />);
+    typeInto("<div>keep</div>");
+    caretAt(4);
+    fireEvent.paste(editor(), { clipboardData: { getData: (type: string) => (type === "text/plain" ? " pasted" : "") } });
+
+    press("z");
+
+    expect(editor().innerHTML).toBe("<div>keep</div>");
+  });
+
+  it("takes the Edit menu's undo, which arrives as a beforeinput", () => {
+    render(<RichTextEditor value="" onChange={jest.fn()} alwaysEditable />);
+    typeInto("<div>intro</div>");
+    caretAt(5);
+    fireEvent.click(screen.getByTitle("Heading 1 (type # )"));
+
+    const event = new InputEvent("beforeinput", { inputType: "historyUndo", bubbles: true, cancelable: true });
+    editor().dispatchEvent(event);
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(editor().innerHTML).toBe("<div>intro</div>");
+  });
+
+  it("redoes with Ctrl+Y away from a Mac", () => {
+    render(<RichTextEditor value="" onChange={jest.fn()} alwaysEditable />);
+    typeInto("<div>a</div>");
+    press("z", { ctrlKey: true });
+    expect(editor().innerHTML).toBe("");
+
+    press("y", { ctrlKey: true });
+
+    expect(editor().innerHTML).toBe("<div>a</div>");
+  });
+
+  it("does not bring a posted comment back", () => {
+    render(<RichTextEditor value="" onChange={jest.fn()} onSubmit={jest.fn()} alwaysEditable />);
+    typeInto("<div>posted</div>");
+    fireEvent.keyDown(editor(), { key: "Enter" });
+
+    press("z");
+
+    expect(editor().innerHTML).toBe("");
+  });
+
+  it("starts over when the parent writes a new value", () => {
+    const { rerender } = render(<RichTextEditor value="" onChange={jest.fn()} alwaysEditable />);
+    typeInto("<div>mine</div>");
+    rerender(<RichTextEditor value="<div>from elsewhere</div>" onChange={jest.fn()} alwaysEditable />);
+
+    press("z");
+
+    expect(editor().innerHTML).toBe("<div>from elsewhere</div>");
+  });
+});
+

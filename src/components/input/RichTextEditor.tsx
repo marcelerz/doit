@@ -11,6 +11,7 @@ import {
 } from "@/utils/richText/selection";
 import { applyMarkdownTrigger, setBlockType, type BlockType } from "@/utils/richText/blocks";
 import { tidyAfterNativeEdit } from "@/utils/richText/normalize";
+import { EditorHistory, changeKindOf, type ChangeKind, type HistoryState } from "@/utils/richText/history";
 import {
   codeEndingAtCaret,
   convertInlineCode,
@@ -104,6 +105,8 @@ export default function RichTextEditor({
    */
   const codeExitRef = useRef<HTMLElement | null>(null);
   const codeArmRef = useRef<number | null>(null);
+  /** Undo and redo; see history.ts for why the browser's own cannot do it. */
+  const [history] = useState(() => new EditorHistory());
   const handleBeforeInputRef = useRef<(event: InputEvent) => void>(() => {});
 
   const onChangeTimeoutRef = useRef<NodeJS.Timeout | null>(null);
@@ -142,12 +145,13 @@ export default function RichTextEditor({
    * clicking a toolbar button inside 150ms let the older text win. Now every
    * path goes through here, and each one supersedes the last.
    */
-  const emitChange = useCallback((immediate = false) => {
+  const emitChange = useCallback((immediate = false, kind: ChangeKind = "other") => {
     const editor = editorRef.current;
     if (!editor) return;
 
     const html = editor.innerHTML || "";
     domValueRef.current = html;
+    history.record({ html, selection: getSelectionOffsets(editor) }, kind);
     if (onChangeTimeoutRef.current) clearTimeout(onChangeTimeoutRef.current);
 
     if (immediate) {
@@ -163,7 +167,7 @@ export default function RichTextEditor({
       pendingHtmlRef.current = null;
       fire(html);
     }, DEBOUNCE_MS);
-  }, [fire]);
+  }, [fire, history]);
 
   /**
    * Put an incoming `value` into the DOM, keeping the caret where it was.
@@ -200,7 +204,8 @@ export default function RichTextEditor({
     recentEmittedRef.current = [];
 
     if (caret !== null) setSelectionOffsets(editor, caret);
-  }, [value, isEditing]);
+    history.reset({ html: editor.innerHTML, selection: caret });
+  }, [value, isEditing, history]);
 
   /**
    * The last selection the user made inside this editor.
@@ -443,13 +448,45 @@ export default function RichTextEditor({
     if (result.kind !== "none") emitChange();
   };
 
+  /** Put a state from the history back, selection included. */
+  const restoreState = (state: HistoryState | null) => {
+    const editor = editorRef.current;
+    if (!editor || !state) return;
+    codeExitRef.current = null;
+    codeArmRef.current = null;
+    editor.innerHTML = state.html;
+    if (state.selection) setSelectionOffsets(editor, state.selection);
+    else placeCaretAtContentEnd(editor);
+    emitChange();
+  };
+
+  const undo = () => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    // A change that never reached emitChange is still a step to undo.
+    if (history.currentHtml !== editor.innerHTML) {
+      history.record({ html: editor.innerHTML, selection: getSelectionOffsets(editor) });
+    }
+    restoreState(history.undo());
+  };
+
+  const redo = () => restoreState(history.redo());
+
   /**
    * Typed text at a remembered code position: after the span, or as a new span.
    * A native listener, because React's onBeforeInput has no inputType.
    */
   const handleBeforeInput = (event: InputEvent) => {
     const editor = editorRef.current;
-    if (!editor || event.inputType !== "insertText" || !event.data) return;
+    if (!editor) return;
+    // Undo and redo from the Edit menu or the context menu.
+    if (event.inputType === "historyUndo" || event.inputType === "historyRedo") {
+      event.preventDefault();
+      if (event.inputType === "historyUndo") undo();
+      else redo();
+      return;
+    }
+    if (event.inputType !== "insertText" || !event.data) return;
 
     const armedAt = codeArmRef.current;
     codeArmRef.current = null;
@@ -790,7 +827,7 @@ export default function RichTextEditor({
                 const code = convertInlineCode(editorRef.current);
                 if (code) codeExitRef.current = code;
               }
-              emitChange();
+              emitChange(false, changeKindOf(inputType));
             }}
             onBlur={(e) => {
               // Commit now rather than on the debounce: a modal can close
@@ -825,6 +862,20 @@ export default function RichTextEditor({
             // text; acting on them here would post a comment or start a list
             // halfway through a word.
             if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+
+            // Undo and redo. Ctrl+Y is redo except on a Mac, where it is yank.
+            const letter = e.key.toLowerCase();
+            if ((e.metaKey || e.ctrlKey) && !e.altKey && letter === "z") {
+              e.preventDefault();
+              if (e.shiftKey) redo();
+              else undo();
+              return;
+            }
+            if (e.ctrlKey && !e.metaKey && !e.altKey && letter === "y" && !/Mac|iPhone|iPad|iPod/.test(navigator.platform)) {
+              e.preventDefault();
+              redo();
+              return;
+            }
 
             // Handle formatting shortcuts
             if (e.key === "b" && (e.metaKey || e.ctrlKey)) {
@@ -895,6 +946,8 @@ export default function RichTextEditor({
                   pendingHtmlRef.current = null;
                   editorRef.current.innerHTML = "";
                   domValueRef.current = "";
+                  // Or Cmd+Z would type the posted comment back in.
+                  history.reset({ html: "", selection: null });
                   onSubmit(html);
                 }
                 return;

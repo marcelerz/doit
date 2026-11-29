@@ -82,6 +82,7 @@ e2e/
 │   ├── reviews-workflow.spec.ts
 │   ├── rich-text-blocks.spec.ts
 │   ├── rich-text-editor.spec.ts
+│   ├── rich-text-history.spec.ts
 │   ├── rich-text-inline.spec.ts
 │   ├── smart-input-search.spec.ts
 │   ├── sprints-workflow.spec.ts
@@ -252,7 +253,7 @@ selection, the same convention the unit tests use. Two things are particular to 
   answers with a prompt, which a test cannot click, so the project sets two Firefox
   preferences that grant it. The wait itself is therefore invisible to these tests
   (U0089).
-- Firefox gives a script-made paste event an empty clipboard, so the two paste tests
+- Firefox gives a script-made paste event an empty clipboard, so the tests that paste
   are `fixme` there. Pasting in Firefox is not covered.
 
 ## The installed app
