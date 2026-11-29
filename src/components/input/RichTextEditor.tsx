@@ -56,7 +56,7 @@ const sameFormat = (a: FormatState, b: FormatState) =>
 
 /** A toolbar button's classes; a pressed one is shaded, so it shows what applies at the caret. */
 const toolButton = (extra: string, pressed = false) =>
-  `p-1.5 text-xs ${extra} text-zinc-700 dark:text-zinc-200 rounded transition-colors ${
+  `p-1.5 ${extra} text-zinc-700 dark:text-zinc-200 rounded transition-colors ${
     pressed ? "bg-zinc-300 dark:bg-zinc-500" : "hover:bg-zinc-200 dark:hover:bg-zinc-600"
   }`;
 
@@ -608,7 +608,7 @@ export default function RichTextEditor({
             {/* Text formatting */}
             <button
               onClick={() => applyFormatting("bold")}
-              className={toolButton("font-bold", format.bold)}
+              className={toolButton("text-xs font-bold", format.bold)}
               title="Bold (⌘B)"
               aria-label="Bold"
               aria-pressed={format.bold}
@@ -617,7 +617,7 @@ export default function RichTextEditor({
             </button>
             <button
               onClick={() => applyFormatting("italic")}
-              className={toolButton("italic", format.italic)}
+              className={toolButton("text-xs italic", format.italic)}
               title="Italic (⌘I)"
               aria-label="Italic"
               aria-pressed={format.italic}
@@ -626,7 +626,7 @@ export default function RichTextEditor({
             </button>
             <button
               onClick={() => applyFormatting("underline")}
-              className={toolButton("underline", format.underline)}
+              className={toolButton("text-xs underline", format.underline)}
               title="Underline (⌘U)"
               aria-label="Underline"
               aria-pressed={format.underline}
@@ -665,7 +665,7 @@ export default function RichTextEditor({
             </button>
             <button
               onClick={() => insertBlockElement("ordered")}
-              className={toolButton("", format.list === "ordered")}
+              className={toolButton("text-xs", format.list === "ordered")}
               title="Numbered List (type 1. )"
               aria-label="Numbered list"
               aria-pressed={format.list === "ordered"}
@@ -674,7 +674,7 @@ export default function RichTextEditor({
             </button>
             <button
               onClick={() => insertBlockElement("checklist")}
-              className={toolButton("", format.list === "checklist")}
+              className={toolButton("text-xs", format.list === "checklist")}
               title="Checkbox (type [] )"
               aria-label="Checklist"
               aria-pressed={format.list === "checklist"}
@@ -688,7 +688,7 @@ export default function RichTextEditor({
             {/* Indent/Outdent */}
             <button
               onClick={() => handleToolbarIndent(false)}
-              className={toolButton("")}
+              className={toolButton("text-xs")}
               title="Outdent (Shift+Tab)"
               aria-label="Outdent"
             >
@@ -696,7 +696,7 @@ export default function RichTextEditor({
             </button>
             <button
               onClick={() => handleToolbarIndent(true)}
-              className={toolButton("")}
+              className={toolButton("text-xs")}
               title="Indent (Tab)"
               aria-label="Indent"
             >
@@ -709,7 +709,7 @@ export default function RichTextEditor({
             {/* Block elements */}
             <button
               onClick={() => insertBlockElement("quote")}
-              className={toolButton("", format.quote)}
+              className={toolButton("text-xs", format.quote)}
               title="Blockquote (type > )"
               aria-label="Quote"
               aria-pressed={format.quote}
@@ -718,7 +718,7 @@ export default function RichTextEditor({
             </button>
             <button
               onClick={insertInlineCode}
-              className={toolButton("font-mono", format.code)}
+              className={toolButton("text-xs font-mono", format.code)}
               title="Inline Code (type `text`)"
               aria-label="Inline code"
               aria-pressed={format.code}
@@ -732,7 +732,7 @@ export default function RichTextEditor({
             {/* Headers */}
             <button
               onClick={() => insertBlockElement("h1")}
-              className={toolButton("font-bold", format.heading === 1)}
+              className={toolButton("text-xs font-bold", format.heading === 1)}
               title="Heading 1 (type # )"
               aria-label="Heading 1"
               aria-pressed={format.heading === 1}
@@ -741,7 +741,7 @@ export default function RichTextEditor({
             </button>
             <button
               onClick={() => insertBlockElement("h2")}
-              className={toolButton("font-bold", format.heading === 2)}
+              className={toolButton("text-xs font-bold", format.heading === 2)}
               title="Heading 2 (type ## )"
               aria-label="Heading 2"
               aria-pressed={format.heading === 2}
@@ -750,7 +750,7 @@ export default function RichTextEditor({
             </button>
             <button
               onClick={() => insertBlockElement("h3")}
-              className={toolButton("font-semibold", format.heading === 3)}
+              className={toolButton("text-xs font-semibold", format.heading === 3)}
               title="Heading 3 (type ### )"
               aria-label="Heading 3"
               aria-pressed={format.heading === 3}
