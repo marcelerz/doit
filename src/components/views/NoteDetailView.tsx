@@ -640,6 +640,7 @@ export function NoteDetailView({
               onChange={handleContentChange}
               onBlur={handleContentCommit}
               placeholder="Write your note here... Use rich text formatting for better organization."
+              label="Content"
               minHeight="200px"
               maxHeight="500px"
               alwaysEditable
@@ -846,6 +847,7 @@ export function NoteDetailView({
                   }
                 }}
                 placeholder="Add a comment..."
+                label="New comment"
                 minHeight="60px"
                 maxHeight="200px"
                 alwaysEditable={true}

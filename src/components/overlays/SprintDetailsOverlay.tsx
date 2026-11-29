@@ -382,6 +382,7 @@ export function SprintDetailsOverlay({
                     value={editingGoal}
                     onChange={(html) => setEditingGoal(html || "")}
                     placeholder="What is the goal of this sprint?"
+                    label="Sprint goal"
                     minHeight="80px"
                     maxHeight="200px"
                     noBorderInViewMode={true}

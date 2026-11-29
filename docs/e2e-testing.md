@@ -82,6 +82,7 @@ e2e/
 │   ├── reviews-workflow.spec.ts
 │   ├── rich-text-blocks.spec.ts
 │   ├── rich-text-editor.spec.ts
+│   ├── rich-text-fields.spec.ts
 │   ├── rich-text-history.spec.ts
 │   ├── rich-text-inline.spec.ts
 │   ├── smart-input-search.spec.ts

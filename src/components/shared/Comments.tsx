@@ -95,6 +95,7 @@ export function Comments({
               }
             }}
             placeholder="Add a comment..."
+            label="New comment"
             minHeight="60px"
             maxHeight="200px"
             alwaysEditable={true}
@@ -135,6 +136,7 @@ export function Comments({
                       value={editContent}
                       onChange={setEditContent}
                       placeholder="Edit comment..."
+                      label="Comment"
                       minHeight="80px"
                       maxHeight="200px"
                       alwaysEditable={true}

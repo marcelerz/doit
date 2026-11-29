@@ -284,6 +284,7 @@ export function Activity({
                               value={editingCommentContent}
                               onChange={setEditingCommentContent}
                               placeholder="Edit comment..."
+                              label="Comment"
                               minHeight="60px"
                               maxHeight="200px"
                               alwaysEditable={true}

@@ -215,3 +215,38 @@ export function insertFragmentAtCaret(editor: HTMLElement, fragment: DocumentFra
   }
   return true;
 }
+
+/**
+ * The offset of a point on screen inside root -- where a click landed -- or
+ * null when it is not on root's text. Used to open a click-to-edit field with
+ * the caret where it was clicked.
+ */
+export function offsetAtPoint(root: HTMLElement, x: number, y: number): number | null {
+  interface CaretDocument {
+    caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
+    caretRangeFromPoint?: (x: number, y: number) => Range | null;
+  }
+  const doc = root.ownerDocument as unknown as CaretDocument;
+  let point: Point | null = null;
+  if (typeof doc.caretPositionFromPoint === "function") {
+    const position = doc.caretPositionFromPoint(x, y);
+    if (position) point = { node: position.offsetNode, offset: position.offset };
+  } else if (typeof doc.caretRangeFromPoint === "function") {
+    const range = doc.caretRangeFromPoint(x, y);
+    if (range) point = { node: range.startContainer, offset: range.startOffset };
+  }
+  if (!point || !root.contains(point.node)) return null;
+  return pointToOffset(collectLines(root), point);
+}
+
+const BLANK_TAGS = new Set(["BR", "DIV", "P", "SPAN", "B", "I", "U", "STRONG", "EM"]);
+
+/**
+ * Whether an editor holds nothing but line breaks and empty lines -- what
+ * the browser leaves behind when everything is deleted. An empty list,
+ * heading or quote is not blank: the user has just started one.
+ */
+export function isBlank(root: HTMLElement): boolean {
+  if (root.textContent !== "") return false;
+  return Array.from(root.querySelectorAll("*")).every((element) => BLANK_TAGS.has(element.tagName));
+}

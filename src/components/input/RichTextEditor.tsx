@@ -6,6 +6,8 @@ import {
   setSelectionOffsets,
   getRangeIn,
   placeCaretAtContentEnd,
+  offsetAtPoint,
+  isBlank,
   type SelectionOffsets,
 } from "@/utils/richText/selection";
 import { applyMarkdownTrigger, setBlockType, type BlockType } from "@/utils/richText/blocks";
@@ -43,6 +45,8 @@ interface RichTextEditorProps {
   onBlur?: (html: string) => void; // Called when editor loses focus, useful for committing changes
   onSubmit?: (html: string) => void; // Called when Enter is pressed without modifiers (for comment submission)
   placeholder?: string;
+  /** The field's accessible name; the placeholder when not given. */
+  label?: string;
   minHeight?: string;
   maxHeight?: string;
   className?: string;
@@ -57,6 +61,7 @@ export default function RichTextEditor({
   onBlur,
   onSubmit,
   placeholder = "Start typing...",
+  label,
   minHeight = "100px",
   maxHeight = "300px",
   className = "",
@@ -156,9 +161,11 @@ export default function RichTextEditor({
     const editor = editorRef.current;
     if (!editor) return;
 
-    const html = editor.innerHTML || "";
+    // An editor emptied down to the <br> the browser leaves is empty, so the
+    // placeholder can come back.
+    const html = isBlank(editor) ? "" : editor.innerHTML || "";
     domValueRef.current = html;
-    history.record({ html, selection: getSelectionOffsets(editor) }, kind);
+    history.record({ html: editor.innerHTML, selection: getSelectionOffsets(editor) }, kind);
     if (onChangeTimeoutRef.current) clearTimeout(onChangeTimeoutRef.current);
 
     if (immediate) {
@@ -213,6 +220,28 @@ export default function RichTextEditor({
     if (caret !== null) setSelectionOffsets(editor, caret);
     history.reset({ html: editor.innerHTML, selection: caret });
   }, [value, isEditing, history]);
+
+  /**
+   * Where the caret goes when a click-to-edit field opens: where it was
+   * clicked, or the end. Placed by an effect after the one above, so the
+   * content is in the editor by then.
+   */
+  const pendingCaretRef = useRef<number | "end" | null>(null);
+  useEffect(() => {
+    const caret = pendingCaretRef.current;
+    const editor = editorRef.current;
+    if (!isEditing || caret === null || !editor) return;
+    pendingCaretRef.current = null;
+    editor.focus();
+    if (caret === "end") placeCaretAtContentEnd(editor);
+    else setSelectionOffsets(editor, { start: caret, end: caret, backward: false });
+  }, [isEditing]);
+
+  const startEditing = (caret: number | "end") => {
+    if (alwaysEditable) return;
+    pendingCaretRef.current = caret;
+    setIsEditing(true);
+  };
 
   /**
    * The last selection the user made inside this editor.
@@ -459,7 +488,20 @@ export default function RichTextEditor({
   });
 
   return (
-    <div className="relative">
+    <div
+      className="relative"
+      onBlur={(e) => {
+        // Editing ends when focus leaves the field -- the editor, its toolbar
+        // and its link field together. The editor's own blur decided this,
+        // so leaving from the link field left the field editing for good.
+        if (alwaysEditable || !isEditing || e.target === displayRef.current) return;
+        const next = e.relatedTarget as Node | null;
+        if (next && e.currentTarget.contains(next)) return;
+        if (isToolbarInteractionRef.current) return;
+        setIsEditing(false);
+        closeLinkField();
+      }}
+    >
       {/* Display Mode - Shows rendered HTML with clickable links and checkboxes */}
       {!isEditing && (
         <div
@@ -490,15 +532,24 @@ export default function RichTextEditor({
               return;
             }
 
-            // Otherwise, switch to edit mode (unless alwaysEditable)
-            if (!alwaysEditable) {
-              setIsEditing(true);
-              // Focus after React renders the editor element
-              setTimeout(() => {
-                editorRef.current?.focus();
-              }, 0);
+            // Otherwise edit, with the caret where the click landed.
+            const offset = displayRef.current ? offsetAtPoint(displayRef.current, e.clientX, e.clientY) : null;
+            startEditing(offset ?? "end");
+          }}
+          onKeyDown={(e) => {
+            // Opened from the keyboard, as a field one tabs to should be. A
+            // key on a link inside is the link's.
+            if (e.target !== e.currentTarget) return;
+            if (e.key === "Enter" || e.key === " " || e.key === "F2") {
+              e.preventDefault();
+              startEditing("end");
             }
           }}
+          tabIndex={0}
+          role="textbox"
+          aria-multiline="true"
+          aria-label={label ?? placeholder}
+          aria-placeholder={placeholder}
           dangerouslySetInnerHTML={{ __html: displayHtml }}
           style={{ minHeight, maxHeight }}
           className={`rich-text-content overflow-y-auto text-sm px-3 py-2 rounded whitespace-pre-wrap ${
@@ -717,6 +768,10 @@ export default function RichTextEditor({
             ref={attachEditor}
             contentEditable
             suppressContentEditableWarning
+            role="textbox"
+            aria-multiline="true"
+            aria-label={label ?? placeholder}
+            aria-placeholder={placeholder}
             data-testid="rich-text-editor"
             onMouseDown={(e) => {
               // Handle checkbox clicks in edit mode - must use onMouseDown to capture before contenteditable
@@ -786,33 +841,14 @@ export default function RichTextEditor({
               }
               emitChange(false, changeKindOf(inputType));
             }}
-            onBlur={(e) => {
+            onBlur={() => {
               // Commit now rather than on the debounce: a modal can close
               // before 150ms is up, and the content has to be saved first.
+              // Whether editing ends is the field's call; see its onBlur.
+              const editor = editorRef.current;
+              if (editor && isBlank(editor)) editor.replaceChildren();
               emitChange(true);
-              if (onBlur && editorRef.current) {
-                onBlur(editorRef.current.innerHTML || "");
-              }
-
-              // If alwaysEditable, don't exit edit mode
-              if (alwaysEditable) {
-                return;
-              }
-
-              // Check if focus moved to toolbar using relatedTarget (immediate, no race)
-              const relatedTarget = e.relatedTarget as HTMLElement | null;
-              if (relatedTarget?.closest(".rich-text-toolbar")) {
-                return;
-              }
-
-              // Also check toolbar interaction flag for additional safety
-              if (isToolbarInteractionRef.current) {
-                return;
-              }
-
-              // Exit edit mode
-              setIsEditing(false);
-              setShowLinkInput(false);
+              if (onBlur && editor) onBlur(editor.innerHTML);
             }}
           onKeyDown={(e) => {
             // While an input method is composing, Enter and Space confirm its

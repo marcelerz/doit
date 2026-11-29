@@ -414,6 +414,122 @@ describe("view mode", () => {
   });
 });
 
+describe("click-to-edit fields", () => {
+  const display = () => screen.getByRole("textbox", { name: "Context" });
+
+  /** The caret's offset in the editor's first text node, or null when it is elsewhere. */
+  const caretOffset = () => {
+    const selection = window.getSelection()!;
+    return editor().contains(selection.anchorNode) ? selection.anchorOffset : null;
+  };
+
+  it("can be reached with Tab: a named, multi-line textbox", () => {
+    // It was a plain div with a click handler, so the keyboard could not get in.
+    render(<RichTextEditor value="<div>text</div>" onChange={jest.fn()} label="Context" />);
+
+    expect(display().tabIndex).toBe(0);
+    expect(display().getAttribute("aria-multiline")).toBe("true");
+  });
+
+  it.each(["Enter", " ", "F2"])("opens on %j with the caret at the end", (key) => {
+    render(<RichTextEditor value="<div>text</div>" onChange={jest.fn()} label="Context" />);
+
+    fireEvent.keyDown(display(), { key });
+
+    expect(document.activeElement).toBe(editor());
+    expect(caretOffset()).toBe(4);
+  });
+
+  it("leaves a key pressed on a link inside it to the link", () => {
+    render(<RichTextEditor value='<div><a href="https://example.com/">x</a></div>' onChange={jest.fn()} label="Context" />);
+
+    fireEvent.keyDown(screen.getByText("x"), { key: "Enter" });
+
+    expect(screen.queryByTestId("rich-text-editor")).toBeNull();
+  });
+
+  it.each(["caretPositionFromPoint", "caretRangeFromPoint"])("puts the caret where the click landed (%s)", (api) => {
+    // It went to the start, wherever the click was.
+    render(<RichTextEditor value="<div>text</div>" onChange={jest.fn()} label="Context" />);
+    const text = display().querySelector("div")!.firstChild!;
+    const at = () => {
+      if (api === "caretRangeFromPoint") {
+        const range = document.createRange();
+        range.setStart(text, 2);
+        return range;
+      }
+      return { offsetNode: text, offset: 2 };
+    };
+    const doc = document as unknown as Record<string, unknown>;
+    doc[api] = jest.fn(at);
+    try {
+      fireEvent.click(text, { clientX: 10, clientY: 10 });
+    } finally {
+      delete doc[api];
+    }
+
+    expect(document.activeElement).toBe(editor());
+    expect(caretOffset()).toBe(2);
+  });
+
+  it("names the editor too, with its placeholder, and takes the placeholder as the name by default", () => {
+    render(<RichTextEditor value="" onChange={jest.fn()} placeholder="Add context..." alwaysEditable />);
+
+    expect(editor().getAttribute("role")).toBe("textbox");
+    expect(editor().getAttribute("aria-multiline")).toBe("true");
+    expect(editor().getAttribute("aria-label")).toBe("Add context...");
+    expect(editor().getAttribute("aria-placeholder")).toBe("Add context...");
+  });
+
+  it("stops editing when focus leaves the field from the link field, and not when it moves into it", () => {
+    // Clicking away from the link field left the field editing, with its
+    // toolbar, and a second toolbar appeared on the next click.
+    render(
+      <>
+        <RichTextEditor value="<div>text</div>" onChange={jest.fn()} label="Context" />
+        <button>elsewhere</button>
+      </>,
+    );
+    fireEvent.click(screen.getByText("text"));
+    fireEvent.click(screen.getByTitle("Link (⌘K)"));
+    const field = screen.getByLabelText("Link URL");
+
+    fireEvent.focusOut(editor(), { relatedTarget: field });
+    expect(screen.queryByTestId("rich-text-editor")).not.toBeNull();
+
+    fireEvent.focusOut(field, { relatedTarget: screen.getByText("elsewhere") });
+    expect(screen.queryByTestId("rich-text-editor")).toBeNull();
+    expect(screen.queryByLabelText("Link URL")).toBeNull();
+  });
+
+  it("saves nothing for an editor emptied down to a line break, and shows its placeholder once left", () => {
+    // The browser leaves a <br> behind, which was saved, and the placeholder
+    // never came back.
+    const onChange = jest.fn();
+    render(<RichTextEditor value="<div>x</div>" onChange={onChange} alwaysEditable />);
+
+    typeInto("<div><br></div>");
+    settle();
+    expect(onChange).toHaveBeenLastCalledWith("");
+
+    fireEvent.blur(editor());
+    expect(editor().innerHTML).toBe("");
+  });
+
+  it("keeps an empty list or heading, which the user has just started", () => {
+    const onChange = jest.fn();
+    render(<RichTextEditor value="" onChange={onChange} alwaysEditable />);
+
+    typeInto("<ul><li><br></li></ul>");
+    settle();
+    expect(onChange).toHaveBeenLastCalledWith("<ul><li><br></li></ul>");
+
+    typeInto("<h2><br></h2>");
+    settle();
+    expect(onChange).toHaveBeenLastCalledWith("<h2><br></h2>");
+  });
+});
+
 describe("opening links", () => {
   let open: jest.SpyInstance;
 

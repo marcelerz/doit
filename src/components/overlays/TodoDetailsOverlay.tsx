@@ -535,6 +535,7 @@ export function TodoDetailsOverlay({
               handleMetadataChange(newMetadata);
             }}
             placeholder="Add context..."
+            label="Context"
             minHeight="100px"
             maxHeight="300px"
             noBorderInViewMode={true}
@@ -1164,6 +1165,7 @@ export function TodoDetailsOverlay({
                     }
                   }}
                   placeholder="Add a comment..."
+                  label="New comment"
                   minHeight="60px"
                   maxHeight="200px"
                   alwaysEditable={true}

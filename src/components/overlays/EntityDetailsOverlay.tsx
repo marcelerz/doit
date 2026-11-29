@@ -290,6 +290,7 @@ export function EntityDetailsOverlay<
                 }
               }}
               placeholder="Add context..."
+              label="Context"
               minHeight="100px"
               maxHeight="300px"
               noBorderInViewMode={true}

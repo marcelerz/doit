@@ -77,6 +77,7 @@ export function ActivitySection<T extends string>({
               }
             }}
             placeholder={placeholder}
+            label="New comment"
             minHeight="60px"
             maxHeight="200px"
             alwaysEditable={true}

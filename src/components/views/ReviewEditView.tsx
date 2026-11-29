@@ -224,6 +224,7 @@ export function ReviewEditView({
             onChange={setSummary}
             onBlur={handleSave}
             placeholder="Write a summary of this period..."
+            label="Summary"
             minHeight="150px"
           />
         </div>
