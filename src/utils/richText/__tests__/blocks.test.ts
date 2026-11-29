@@ -3,13 +3,12 @@
  */
 
 /**
- * Tests for the rich text editor's markdown-shortcut conversions.
+ * Tests for block structure: the toolbar's block buttons (setBlockType) and the
+ * markdown shortcuts (applyMarkdownTrigger).
  *
- * Typing "- ", "1. ", "[] ", "> " or "## " turns the caret's line into that
- * block. Each conversion has two paths -- replace an existing block, or insert
- * next to a bare text node -- and every one of them leaves the caret somewhere
- * specific afterwards, which is what makes the shortcut feel like typing
- * rather than like a command.
+ * Most cases are written as markup with the caret in it, before and after, so
+ * the block and where the caret ended up are checked together -- the defects
+ * here were mostly one of the two going wrong.
  */
 
 import {
@@ -17,13 +16,9 @@ import {
   getListNestingLevel,
   createBulletListItem,
   createCheckboxListItem,
-  convertToBulletList,
-  convertToOrderedList,
-  convertToCheckboxList,
-  convertToBlockquote,
-  convertToHeader,
   setBlockType,
   isolateLine,
+  applyMarkdownTrigger,
   type BlockType,
 } from "../blocks";
 import { collectLines } from "../lines";
@@ -35,15 +30,6 @@ function editorWith(html: string): HTMLDivElement {
   editor.innerHTML = html;
   document.body.appendChild(editor);
   return editor;
-}
-
-function placeCaret(node: Node, offset: number): void {
-  const range = document.createRange();
-  range.setStart(node, offset);
-  range.collapse(true);
-  const selection = window.getSelection()!;
-  selection.removeAllRanges();
-  selection.addRange(range);
 }
 
 afterEach(() => {
@@ -130,149 +116,60 @@ describe("createBulletListItem", () => {
   });
 });
 
-describe("conversions with no selection", () => {
-  it("each leave the editor untouched", () => {
-    const editor = editorWith("<div>text</div>");
-    const before = editor.innerHTML;
+describe("applyMarkdownTrigger", () => {
+  // Called on the Space keydown, before the space lands: "- |" means the user
+  // has typed "-" and is pressing Space.
+  const trigger = (source: string) => {
+    const editor = markupEditor(source);
+    const converted = applyMarkdownTrigger(editor);
+    return { converted, result: markup(editor) };
+  };
+  const CHECK = (text: string, checked = false) =>
+    checked
+      ? `<li class="checkbox-item" data-checked="true"><input type="checkbox" checked="checked"><span class="checkbox-checked">${text}</span></li>`
+      : `<li class="checkbox-item" data-checked="false"><input type="checkbox"><span>${text}</span></li>`;
 
-    convertToBulletList(editor);
-    convertToOrderedList(editor);
-    convertToCheckboxList(editor);
-    convertToBlockquote(editor);
-    convertToHeader(editor, 2);
-
-    expect(editor.innerHTML).toBe(before);
-  });
-});
-
-describe("convertToBulletList", () => {
-  it("replaces the caret's block with a ul", () => {
-    const editor = editorWith("<div>hello</div>");
-    placeCaret(editor.firstChild!.firstChild!, 5);
-
-    convertToBulletList(editor, "hello");
-
-    expect(editor.querySelector("ul li")?.textContent).toBe("hello");
-    expect(editor.querySelector("div")).toBeNull();
-  });
-
-  it("drops the trigger characters when given a trigger length", () => {
-    const editor = editorWith("<div>- item</div>");
-    placeCaret(editor.firstChild!.firstChild!, 2);
-
-    convertToBulletList(editor, "", 2);
-
-    expect(editor.querySelector("ul li")?.textContent).toBe("item");
+  it.each([
+    ["'- ' makes a bullet item", "<div>-|</div>", "<ul><li>|<br></li></ul>"],
+    ["'1. ' makes a numbered item", "<div>1.|</div>", "<ol><li>|<br></li></ol>"],
+    ["'4. ' starts the numbering at 4", "<div>4.|</div>", '<ol start="4"><li>|<br></li></ol>'],
+    ["'[] ' makes a checklist item", "<div>[]|</div>", `<ul class="checklist">${CHECK("|<br>")}</ul>`],
+    ["'[ ] ' does too", "<div>[ ]|</div>", `<ul class="checklist">${CHECK("|<br>")}</ul>`],
+    ["'[x] ' makes a ticked one", "<div>[x]|</div>", `<ul class="checklist">${CHECK("|<br>", true)}</ul>`],
+    ["'> ' makes a quote", "<div>&gt;|</div>", "<blockquote><div>|<br></div></blockquote>"],
+    ["'## ' makes a level-2 heading", "<div>##|</div>", "<h2>|<br></h2>"],
+    ["the bare first line converts like any other", "-|", "<ul><li>|<br></li></ul>"],
+  ])("%s", (_label, source, expected) => {
+    expect(trigger(source)).toEqual({ converted: true, result: expected });
   });
 
-  it("leaves the caret at the end of the new item", () => {
-    const editor = editorWith("<div>hello</div>");
-    placeCaret(editor.firstChild!.firstChild!, 5);
-
-    convertToBulletList(editor, "hello");
-
-    const range = window.getSelection()!.getRangeAt(0);
-    expect(range.startOffset).toBe(5);
-  });
-});
-
-describe("convertToOrderedList", () => {
-  it("produces an ol, not a ul", () => {
-    const editor = editorWith("<div>first</div>");
-    placeCaret(editor.firstChild!.firstChild!, 5);
-
-    convertToOrderedList(editor, "first");
-
-    expect(editor.querySelector("ol li")?.textContent).toBe("first");
-    expect(editor.querySelector("ul")).toBeNull();
-  });
-});
-
-describe("convertToCheckboxList", () => {
-  it("produces a checkbox item carrying the line text", () => {
-    const editor = editorWith("<div>task</div>");
-    placeCaret(editor.firstChild!.firstChild!, 4);
-
-    convertToCheckboxList(editor, false, "task");
-
-    const li = editor.querySelector("li.checkbox-item")!;
-    expect(li.querySelector("span")?.textContent).toBe("task");
-    expect(li.getAttribute("data-checked")).toBe("false");
+  it.each([
+    // The September sweep's R6: typed in front of existing text, the caret
+    // used to land at offset 0 and the next character went before the line.
+    ["'> ' in front of existing text", "<div>&gt;|existing</div>", "<blockquote><div>existing|</div></blockquote>"],
+    ["'# ' in front of existing text", "<div>#|existing</div>", "<h1>existing|</h1>"],
+  ])("leaves the caret after the text after %s", (_label, source, expected) => {
+    expect(trigger(source).result).toBe(expected);
   });
 
-  it("honours the checked flag, for the [x] shortcut", () => {
-    const editor = editorWith("<div>done</div>");
-    placeCaret(editor.firstChild!.firstChild!, 4);
-
-    convertToCheckboxList(editor, true, "done");
-
-    expect(editor.querySelector("li.checkbox-item")?.getAttribute("data-checked")).toBe("true");
-  });
-});
-
-describe("convertToBlockquote", () => {
-  it("replaces the block with a blockquote carrying the text", () => {
-    const editor = editorWith("<div>quoted</div>");
-    placeCaret(editor.firstChild!.firstChild!, 6);
-
-    convertToBlockquote(editor, "quoted");
-
-    expect(editor.querySelector("blockquote")?.textContent).toBe("quoted");
+  it.each([
+    ["formatted text after the trigger", "<div>#|<b>Bold</b> rest</div>", "<h1><b>Bold</b> rest|</h1>"],
+    ["the line above a <br>", "<div>line one<br>-|</div>", "<div>line one</div><ul><li>|<br></li></ul>"],
+  ])("keeps %s", (_label, source, expected) => {
+    expect(trigger(source).result).toBe(expected);
   });
 
-  it("leaves the caret after the text, not in front of it", () => {
-    // "> " typed ahead of an existing line used to drop the caret at offset 0
-    // of the blockquote, so the next character landed before the line.
-    const editor = editorWith("<div>&gt; existing</div>");
-    placeCaret(editor.firstChild!.firstChild!, 2); // just past "> "
-
-    convertToBlockquote(editor, "", 2);
-
-    const range = window.getSelection()!.getRangeAt(0);
-    expect(range.startContainer.textContent).toBe("existing");
-    expect(range.startOffset).toBe(8);
-  });
-
-  it("gives an empty blockquote a br so it does not collapse", () => {
-    const editor = editorWith("<div>x</div>");
-    placeCaret(editor.firstChild!.firstChild!, 1);
-
-    convertToBlockquote(editor, "");
-
-    // Without this the blockquote has zero height and the caret has nowhere
-    // to sit, so the user sees the line vanish.
-    expect(editor.querySelector("blockquote br")).not.toBeNull();
-  });
-});
-
-describe("convertToHeader", () => {
-  it.each([1, 2, 3])("produces an h%i", (level) => {
-    const editor = editorWith("<div>title</div>");
-    placeCaret(editor.firstChild!.firstChild!, 5);
-
-    convertToHeader(editor, level, "title");
-
-    expect(editor.querySelector(`h${level}`)?.textContent).toBe("title");
-  });
-
-  it("leaves the caret after the text, like the list conversions do", () => {
-    const editor = editorWith("<div># existing</div>");
-    placeCaret(editor.firstChild!.firstChild!, 2); // just past "# "
-
-    convertToHeader(editor, 1, "", 2);
-
-    const range = window.getSelection()!.getRangeAt(0);
-    expect(range.startContainer.textContent).toBe("existing");
-    expect(range.startOffset).toBe(8);
-  });
-
-  it("drops the trigger characters", () => {
-    const editor = editorWith("<div>## Heading</div>");
-    placeCaret(editor.firstChild!.firstChild!, 3);
-
-    convertToHeader(editor, 2, "", 3);
-
-    expect(editor.querySelector("h2")?.textContent).toBe("Heading");
+  it.each([
+    ["inside a list item", "<ul><li>-|</li></ul>"],
+    ["on a line that already is that block", "<h1>#|</h1>"],
+    ["with text before the trigger", "<div>a -|</div>"],
+    ["with a selection", "<div>{-}</div>"],
+    ["for something that is not a trigger", "<div>#5|</div>"],
+  ])("leaves the space to be typed %s", (_label, source) => {
+    const before = source;
+    const { converted, result } = trigger(source);
+    expect(converted).toBe(false);
+    expect(result).toBe(before);
   });
 });
 

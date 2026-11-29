@@ -2,7 +2,6 @@ import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { sanitizeHtml, escapeHtmlAttribute, sanitizeUrl } from "@/utils/sanitize";
 import {
   isRangeValid,
-  getLineTextBeforeCursor,
   getSelectionOffsets,
   setSelectionOffsets,
   getRangeIn,
@@ -10,16 +9,8 @@ import {
   placeCaretAtEnd,
   insertHtmlAtCaret,
   insertTextAtCaret,
-  getCurrentBlock,
-  getCaretTextNode,
 } from "@/utils/richText/selection";
-import {
-  convertToBulletList,
-  convertToOrderedList,
-  convertToCheckboxList,
-  convertToBlockquote,
-  convertToHeader,
-} from "@/utils/richText/blocks";
+import { applyMarkdownTrigger, setBlockType, type BlockType } from "@/utils/richText/blocks";
 import {
   handleListEnter,
   handleBlockquoteEnter,
@@ -396,68 +387,12 @@ export default function RichTextEditor({
   };
 
   /**
-   * Turn the caret's line -- or the selection -- into a block.
-   *
-   * The text has to be read before the DOM is touched. It used to be read from
-   * the selection alone, so clicking Bullet with a collapsed caret, which is how
-   * anyone actually uses these buttons, appended an empty block and left the
-   * line's text sitting outside it:
-   *
-   *   keep this text  ->  keep this text<ul><li><br></li></ul>
+   * The block buttons: every line the caret or selection touches becomes the
+   * block, or goes back to a paragraph if it already was one.
    */
-  const insertBlockElement = (type: "bullet" | "ordered" | "checkbox" | "quote" | "h1" | "h2" | "h3" | "h4") => {
+  const insertBlockElement = (type: BlockType) => {
     const editor = prepareToolbarAction();
-    if (!editor) return;
-
-    const selection = window.getSelection();
-    let selectedText = selection?.toString() ?? "";
-
-    if (selectedText !== "" && selection && selection.rangeCount > 0) {
-      selection.getRangeAt(0).deleteContents();
-    } else {
-      const block = getCurrentBlock(editor);
-      if (block && block !== editor) {
-        // The conversion replaces the block outright, so its text comes along.
-        selectedText = block.textContent || "";
-      } else {
-        // A bare text node with no block around it: nothing gets replaced, so
-        // the line has to be emptied here or the text would appear twice.
-        const line = getCaretTextNode(editor);
-        selectedText = line?.data || "";
-        if (line) line.data = "";
-      }
-    }
-
-    editor.focus();
-
-    switch (type) {
-      case "bullet":
-        convertToBulletList(editor, selectedText, 0);
-        break;
-      case "ordered":
-        convertToOrderedList(editor, selectedText, 0);
-        break;
-      case "checkbox":
-        convertToCheckboxList(editor, false, selectedText, 0);
-        break;
-      case "quote":
-        convertToBlockquote(editor, selectedText, 0);
-        break;
-      case "h1":
-        convertToHeader(editor, 1, selectedText, 0);
-        break;
-      case "h2":
-        convertToHeader(editor, 2, selectedText, 0);
-        break;
-      case "h3":
-        convertToHeader(editor, 3, selectedText, 0);
-        break;
-      case "h4":
-        convertToHeader(editor, 4, selectedText, 0);
-        break;
-    }
-
-    emitChange();
+    if (editor && setBlockType(editor, type)) emitChange();
   };
 
   // Handle list indentation from toolbar
@@ -626,7 +561,7 @@ export default function RichTextEditor({
               1.
             </button>
             <button
-              onClick={() => insertBlockElement("checkbox")}
+              onClick={() => insertBlockElement("checklist")}
               className="p-1.5 text-xs text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-600 rounded transition-colors"
               title="Checkbox (type [] )"
             >
@@ -931,66 +866,11 @@ export default function RichTextEditor({
               }
             }
 
-            // Handle Space key - check for markdown triggers
-            if (e.key === " " && editorRef.current) {
-              const textBefore = getLineTextBeforeCursor(editorRef.current);
-
-              // Check for header patterns: # , ## , ### , ####
-              const headerMatch = textBefore.match(/^(#{1,4})$/);
-              if (headerMatch) {
-                e.preventDefault();
-                const level = headerMatch[1].length;
-                convertToHeader(editorRef.current, level, "", level);
-                emitChange();
-                return;
-              }
-
-              // Check for bullet list: -
-              if (textBefore === "-") {
-                e.preventDefault();
-                convertToBulletList(editorRef.current, "", 1);
-                emitChange();
-                return;
-              }
-
-              // Check for ordered list: 1.
-              const orderedMatch = textBefore.match(/^(\d+\.)$/);
-              if (orderedMatch) {
-                e.preventDefault();
-                convertToOrderedList(editorRef.current, "", orderedMatch[1].length);
-                emitChange();
-                return;
-              }
-
-              // Check for blockquote: >
-              if (textBefore === ">") {
-                e.preventDefault();
-                convertToBlockquote(editorRef.current, "", 1);
-                emitChange();
-                return;
-              }
-
-              // Check for checkbox: [] or [ ]
-              if (textBefore === "[]") {
-                e.preventDefault();
-                convertToCheckboxList(editorRef.current, false, "", 2);
-                emitChange();
-                return;
-              }
-              if (textBefore === "[ ]") {
-                e.preventDefault();
-                convertToCheckboxList(editorRef.current, false, "", 3);
-                emitChange();
-                return;
-              }
-
-              // Check for checked checkbox: [x] or [X]
-              if (textBefore === "[x]" || textBefore === "[X]") {
-                e.preventDefault();
-                convertToCheckboxList(editorRef.current, true, "", 3);
-                emitChange();
-                return;
-              }
+            // A markdown shortcut at the start of a line: "- ", "1. ", "## "...
+            if (e.key === " " && editorRef.current && applyMarkdownTrigger(editorRef.current)) {
+              e.preventDefault();
+              emitChange();
+              return;
             }
 
             // Handle backtick key - check for inline code completion

@@ -1,22 +1,12 @@
 /**
- * Turning the caret's current block into a list, quote or heading.
+ * Block structure: turning lines into lists, quotes and headings and back.
  *
- * These are the markdown-shortcut conversions: type "- ", "1. ", "[] ", "> "
- * or "## " and the line becomes that block. They were module-level functions
- * inside RichTextEditor.tsx alongside the component that calls them.
+ * setBlockType serves the toolbar's block buttons; applyMarkdownTrigger serves
+ * the shortcuts -- type "- ", "1. ", "[] ", "> " or "## " at the start of a
+ * line and the line becomes that block.
  */
 
-import {
-  getCurrentBlock,
-  getTextAfterTrigger,
-  clearCurrentLine,
-  getValidatedSelection,
-  ensureEditable,
-  placeCaretAtEnd,
-  getSelectionOffsets,
-  setSelectionOffsets,
-  type SelectionOffsets,
-} from "./selection";
+import { ensureEditable, getRangeIn, getSelectionOffsets, setSelectionOffsets, type SelectionOffsets } from "./selection";
 import { collectLines, isBlock, type Line } from "./lines";
 
 /** Whether a list item holds nothing but whitespace. */
@@ -51,6 +41,28 @@ export function createBulletListItem(text: string = ""): HTMLLIElement {
   return li;
 }
 
+/** Set a checklist item's checked state on the item, its input and its span together. */
+export function synchronizeCheckboxState(
+  checked: boolean,
+  checkbox: HTMLInputElement,
+  li: HTMLLIElement,
+  span: HTMLSpanElement | null,
+): boolean {
+  try {
+    checkbox.checked = checked;
+    if (checked) {
+      checkbox.setAttribute("checked", "checked");
+    } else {
+      checkbox.removeAttribute("checked");
+    }
+    li.setAttribute("data-checked", String(checked));
+    if (span) span.classList.toggle("checkbox-checked", checked);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // Create a checkbox list item
 export function createCheckboxListItem(text: string = "", checked: boolean = false): HTMLLIElement {
   const li = document.createElement("li");
@@ -71,168 +83,6 @@ export function createCheckboxListItem(text: string = "", checked: boolean = fal
   li.appendChild(span);
   return li;
 }
-
-// Convert current line to a bullet list
-export function convertToBulletList(editor: HTMLDivElement, initialText: string = "", triggerLength: number = 0): void {
-  const validated = getValidatedSelection(editor);
-  if (!validated) return;
-
-  const { range } = validated;
-
-  // Get remaining text BEFORE modifying the DOM
-  const { remainingText, textNode } = triggerLength > 0
-    ? getTextAfterTrigger(editor, triggerLength)
-    : { remainingText: initialText, textNode: null };
-
-  const block = getCurrentBlock(editor);
-  const ul = document.createElement("ul");
-  const li = createBulletListItem(remainingText);
-  ul.appendChild(li);
-
-  if (block && block !== editor) {
-    block.replaceWith(ul);
-  } else {
-    // Clear the text node content
-    clearCurrentLine(textNode);
-    range.insertNode(ul);
-  }
-
-  ensureEditable(li);
-  placeCaretAtEnd(li);
-}
-
-// Convert current line to an ordered list
-export function convertToOrderedList(editor: HTMLDivElement, initialText: string = "", triggerLength: number = 0): void {
-  const validated = getValidatedSelection(editor);
-  if (!validated) return;
-
-  const { range } = validated;
-
-  // Get remaining text BEFORE modifying the DOM
-  const { remainingText, textNode } = triggerLength > 0
-    ? getTextAfterTrigger(editor, triggerLength)
-    : { remainingText: initialText, textNode: null };
-
-  const block = getCurrentBlock(editor);
-  const ol = document.createElement("ol");
-  const li = createBulletListItem(remainingText);
-  ol.appendChild(li);
-
-  if (block && block !== editor) {
-    block.replaceWith(ol);
-  } else {
-    // Clear the text node content
-    clearCurrentLine(textNode);
-    range.insertNode(ol);
-  }
-
-  ensureEditable(li);
-  placeCaretAtEnd(li);
-}
-
-// Convert current line to a checkbox list
-export function convertToCheckboxList(editor: HTMLDivElement, checked: boolean = false, initialText: string = "", triggerLength: number = 0): void {
-  const validated = getValidatedSelection(editor);
-  if (!validated) return;
-
-  const { range } = validated;
-
-  // Get remaining text BEFORE modifying the DOM
-  const { remainingText, textNode } = triggerLength > 0
-    ? getTextAfterTrigger(editor, triggerLength)
-    : { remainingText: initialText, textNode: null };
-
-  const block = getCurrentBlock(editor);
-  const ul = document.createElement("ul");
-  ul.className = "checklist";
-
-  const li = createCheckboxListItem(remainingText, checked);
-  ul.appendChild(li);
-
-  if (block && block !== editor) {
-    block.replaceWith(ul);
-  } else {
-    // Clear the text node content
-    clearCurrentLine(textNode);
-    range.insertNode(ul);
-  }
-
-  // The text lives in the span next to the checkbox, so the caret goes there.
-  const span = li.querySelector("span");
-  if (span) {
-    ensureEditable(span);
-    placeCaretAtEnd(span);
-  } else {
-    placeCaretAtEnd(li);
-  }
-}
-
-// Convert current line to a blockquote
-export function convertToBlockquote(editor: HTMLDivElement, initialText: string = "", triggerLength: number = 0): void {
-  const validated = getValidatedSelection(editor);
-  if (!validated) return;
-
-  const { range } = validated;
-
-  // Get remaining text BEFORE modifying the DOM
-  const { remainingText, textNode } = triggerLength > 0
-    ? getTextAfterTrigger(editor, triggerLength)
-    : { remainingText: initialText, textNode: null };
-
-  const block = getCurrentBlock(editor);
-  const blockquote = document.createElement("blockquote");
-
-  // If empty, add a BR to prevent collapse, otherwise set the text
-  if (remainingText) {
-    blockquote.textContent = remainingText;
-  } else {
-    ensureEditable(blockquote);
-  }
-
-  if (block && block !== editor) {
-    block.replaceWith(blockquote);
-  } else {
-    // Clear the text node content
-    clearCurrentLine(textNode);
-    range.insertNode(blockquote);
-  }
-
-  placeCaretAtEnd(blockquote);
-}
-
-// Convert current line to a header
-export function convertToHeader(editor: HTMLDivElement, level: number, initialText: string = "", triggerLength: number = 0): void {
-  const validated = getValidatedSelection(editor);
-  if (!validated) return;
-
-  const { range } = validated;
-
-  // Get remaining text BEFORE modifying the DOM
-  const { remainingText, textNode } = triggerLength > 0
-    ? getTextAfterTrigger(editor, triggerLength)
-    : { remainingText: initialText, textNode: null };
-
-  const block = getCurrentBlock(editor);
-  const header = document.createElement(`h${level}`);
-
-  // If empty, add a BR to prevent collapse, otherwise set the text
-  if (remainingText) {
-    header.textContent = remainingText;
-  } else {
-    ensureEditable(header);
-  }
-
-  if (block && block !== editor) {
-    block.replaceWith(header);
-  } else {
-    // Clear the text node content
-    clearCurrentLine(textNode);
-    range.insertNode(header);
-  }
-
-  placeCaretAtEnd(header);
-}
-
 
 // ============================================================================
 // One conversion for every block type
@@ -631,5 +481,99 @@ export function setBlockType(editor: HTMLElement, type: BlockType, options: SetB
   }
 
   setSelectionOffsets(editor, offsets);
+  return true;
+}
+
+/** The caret's line and where it starts, for the collapsed caret's offset. */
+function caretLine(lines: Line[], offset: number): { line: Line; base: number } | null {
+  let base = 0;
+  for (const line of lines) {
+    if (offset <= base + line.length) return { line, base };
+    base += line.length + 1;
+  }
+  return null;
+}
+
+function lineText(line: Line): string {
+  return line.texts.map((text) => text.data).join("");
+}
+
+/** The caret to the end of its line. */
+function caretToLineEnd(editor: HTMLElement): void {
+  const offsets = getSelectionOffsets(editor);
+  if (!offsets) return;
+  const found = caretLine(collectLines(editor), offsets.end);
+  if (!found) return;
+  const end = found.base + found.line.length;
+  setSelectionOffsets(editor, { start: end, end, backward: false });
+}
+
+interface Trigger {
+  type: BlockType;
+  start?: number;
+  checked?: boolean;
+}
+
+function matchTrigger(text: string): Trigger | null {
+  const heading = text.match(/^(#{1,4})$/);
+  if (heading) return { type: `h${heading[1].length}` as BlockType };
+  if (text === "-") return { type: "bullet" };
+  const ordered = text.match(/^(\d+)\.$/);
+  if (ordered) return { type: "ordered", start: Number(ordered[1]) };
+  if (text === ">") return { type: "quote" };
+  if (text === "[]" || text === "[ ]") return { type: "checklist" };
+  if (text === "[x]" || text === "[X]") return { type: "checklist", checked: true };
+  return null;
+}
+
+/**
+ * The markdown shortcut for a Space about to be typed, if the line so far is one.
+ *
+ * The trigger is the text from the start of the line to the caret, read
+ * across nodes -- not the caret's own text node, which is how "#" in front of
+ * bold text used to match and then wipe the line. Inside a list item a
+ * shortcut is ordinary text, and on a line that already is the block, so is
+ * the space. The caret ends at the end of the line, so typing "# " in front of
+ * existing text carries on after it.
+ *
+ * Returns whether it converted, so the caller can drop the Space.
+ */
+export function applyMarkdownTrigger(editor: HTMLElement): boolean {
+  const offsets = getSelectionOffsets(editor);
+  if (!offsets || offsets.start !== offsets.end) return false;
+
+  const found = caretLine(collectLines(editor), offsets.start);
+  if (!found) return false;
+  const { line, base } = found;
+  const trigger = matchTrigger(lineText(line).slice(0, offsets.start - base));
+  if (!trigger) return false;
+
+  const current = lineTypeOf(line, editor);
+  if (isListKind(current) || current === trigger.type) return false;
+
+  // Convert first, then take the trigger off the front of the converted line:
+  // deleting it first can empty the line, and an empty last line after a <br>
+  // is no line at all.
+  if (!setBlockType(editor, trigger.type, { start: trigger.start })) return false;
+  setSelectionOffsets(editor, { start: base, end: offsets.start, backward: false });
+  const triggerRange = getRangeIn(editor);
+  if (triggerRange) {
+    triggerRange.deleteContents();
+    const holder = triggerRange.startContainer;
+    const element = holder.nodeType === Node.ELEMENT_NODE ? (holder as HTMLElement) : holder.parentElement;
+    const block = element?.closest("span, li, div, h1, h2, h3, h4, blockquote, p") as HTMLElement | null;
+    if (block && editor.contains(block)) ensureEditable(block);
+  }
+
+  if (trigger.checked) {
+    const range = getRangeIn(editor);
+    const startNode = range?.startContainer;
+    const li = (startNode?.nodeType === Node.ELEMENT_NODE ? (startNode as Element) : startNode?.parentElement)?.closest(
+      "li.checkbox-item",
+    ) as HTMLLIElement | null;
+    const input = li?.querySelector<HTMLInputElement>(":scope > input");
+    if (li && input) synchronizeCheckboxState(true, input, li, li.querySelector(":scope > span"));
+  }
+  caretToLineEnd(editor);
   return true;
 }

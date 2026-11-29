@@ -54,10 +54,13 @@ export function isRangeValid(range: Range | null): boolean {
   }
 }
 
+/**
+ * Give an element with nothing in it a <br>, so it keeps its height and a
+ * caret has somewhere to sit. Empty text nodes count as nothing.
+ */
 export function ensureEditable(element: HTMLElement): void {
-  if (!element.firstChild) {
-    element.appendChild(document.createElement("br"));
-  }
+  if (element.textContent !== "" || element.querySelector("br, input, img")) return;
+  element.replaceChildren(document.createElement("br"));
 }
 
 export function getCurrentBlock(editor: HTMLDivElement): HTMLElement | null {
@@ -79,20 +82,6 @@ export function getCurrentBlock(editor: HTMLDivElement): HTMLElement | null {
     node = node.parentNode;
   }
   return null;
-}
-
-/** Text on the current line up to the caret. */
-export function getLineTextBeforeCursor(editor: HTMLElement): string {
-  const validated = getValidatedSelection(editor);
-  if (!validated) return "";
-
-  const { range } = validated;
-  const node = range.startContainer;
-
-  if (node.nodeType === Node.TEXT_NODE) {
-    return node.textContent?.substring(0, range.startOffset) || "";
-  }
-  return "";
 }
 
 /** Whether the caret sits at the very start of its block. */
@@ -122,39 +111,6 @@ export function isCursorAtBlockStart(editor: HTMLDivElement): boolean {
     node = parent as Node;
   }
   return true;
-}
-
-/** Line text minus the markdown trigger the caret just completed. */
-export function getTextAfterTrigger(
-  editor: HTMLElement,
-  triggerLength: number,
-): { remainingText: string; textNode: Text | null; block: HTMLElement | null } {
-  const validated = getValidatedSelection(editor);
-  if (!validated) {
-    return { remainingText: "", textNode: null, block: null };
-  }
-
-  const { range } = validated;
-  const node = range.startContainer;
-
-  if (node.nodeType === Node.TEXT_NODE) {
-    const fullText = node.textContent || "";
-    // Text after the trigger (everything after the cursor position, since trigger is before cursor)
-    const textAfterCursor = fullText.substring(range.startOffset);
-    // Text before the trigger (everything before cursor minus trigger length)
-    const textBeforeTrigger = fullText.substring(0, range.startOffset - triggerLength);
-    const remainingText = (textBeforeTrigger + textAfterCursor).trim();
-    return { remainingText, textNode: node as Text, block: null };
-  }
-
-  return { remainingText: "", textNode: null, block: null };
-}
-
-/** Empty the caret's text node. */
-export function clearCurrentLine(textNode: Text | null): void {
-  if (textNode) {
-    textNode.textContent = "";
-  }
 }
 
 /** Collapse the selection onto one position. */
@@ -380,13 +336,4 @@ export function insertTextAtCaret(editor: HTMLElement, text: string): boolean {
     if (line !== "") fragment.appendChild(document.createTextNode(line));
   });
   return insertFragmentAtCaret(editor, fragment);
-}
-
-/** The text node the caret sits in, if it sits in one. */
-export function getCaretTextNode(editor: HTMLElement): Text | null {
-  const validated = getValidatedSelection(editor);
-  if (!validated) return null;
-
-  const node = validated.range.startContainer;
-  return node.nodeType === Node.TEXT_NODE ? (node as Text) : null;
 }

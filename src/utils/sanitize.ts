@@ -37,7 +37,7 @@ const ALLOWED_TAGS = [
 /**
  * Allowed HTML attributes for rich text content
  */
-const ALLOWED_ATTR = ["href", "target", "rel", "style", "type", "checked", "class"];
+const ALLOWED_ATTR = ["href", "target", "rel", "style", "type", "checked", "class", "start"];
 
 /**
  * Sanitize HTML content to prevent XSS attacks

@@ -16,10 +16,7 @@ import {
   isRangeValid,
   ensureEditable,
   getCurrentBlock,
-  getLineTextBeforeCursor,
   isCursorAtBlockStart,
-  getTextAfterTrigger,
-  clearCurrentLine,
   getSelectionOffsets,
   setSelectionOffsets,
   getRangeIn,
@@ -173,26 +170,6 @@ describe("getCurrentBlock", () => {
   });
 });
 
-describe("getLineTextBeforeCursor", () => {
-  it("returns an empty string with no selection", () => {
-    expect(getLineTextBeforeCursor(editorWith("<div>x</div>"))).toBe("");
-  });
-
-  it("returns only the text to the left of the caret", () => {
-    const editor = editorWith("<div>hello world</div>");
-    placeCaret(editor.firstChild!.firstChild!, 5);
-
-    expect(getLineTextBeforeCursor(editor)).toBe("hello");
-  });
-
-  it("returns an empty string when the caret is on an element, not text", () => {
-    const editor = editorWith("<div><br></div>");
-    placeCaret(editor.firstChild!, 0);
-
-    expect(getLineTextBeforeCursor(editor)).toBe("");
-  });
-});
-
 describe("isCursorAtBlockStart", () => {
   it("is false with no selection", () => {
     expect(isCursorAtBlockStart(editorWith("<div>x</div>"))).toBe(false);
@@ -221,49 +198,6 @@ describe("isCursorAtBlockStart", () => {
   });
 });
 
-describe("getTextAfterTrigger", () => {
-  it("returns empty values with no selection", () => {
-    expect(getTextAfterTrigger(editorWith("<div>x</div>"), 2)).toEqual({ remainingText: "", textNode: null, block: null });
-  });
-
-  it("drops the trigger and keeps the rest of the line", () => {
-    const editor = editorWith("<div>- item</div>");
-    const text = editor.firstChild!.firstChild! as Text;
-    placeCaret(text, 2); // just past "- "
-
-    const result = getTextAfterTrigger(editor, 2);
-    expect(result.remainingText).toBe("item");
-    expect(result.textNode).toBe(text);
-  });
-
-  it("keeps text on both sides of the caret", () => {
-    const editor = editorWith("<div>ab# cd</div>");
-    placeCaret(editor.firstChild!.firstChild!, 4); // just past "# "
-
-    expect(getTextAfterTrigger(editor, 2).remainingText).toBe("abcd");
-  });
-});
-
-describe("clearCurrentLine", () => {
-  it("empties the given text node", () => {
-    const editor = editorWith("<div>content</div>");
-    const text = editor.firstChild!.firstChild! as Text;
-
-    clearCurrentLine(text);
-    expect(text.textContent).toBe("");
-  });
-
-  it("does nothing when handed null", () => {
-    expect(() => clearCurrentLine(null)).not.toThrow();
-  });
-});
-
-/**
- * The offset pair exists so the editor can replace its content without
- * throwing the user's place away. A saved Range points at nodes; the moment
- * the editor writes new HTML those nodes are gone, and every guard the
- * component grew around that is a symptom of storing the wrong thing.
- */
 describe("getSelectionOffsets / setSelectionOffsets", () => {
   // Offsets count characters plus one separator between lines, so the end of
   // one line and the start of the next are different numbers. The text-only

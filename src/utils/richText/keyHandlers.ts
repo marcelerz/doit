@@ -19,28 +19,10 @@ import {
   getListNestingLevel,
   createBulletListItem,
   createCheckboxListItem,
+  synchronizeCheckboxState,
 } from "./blocks";
 
-export function synchronizeCheckboxState(
-  checked: boolean,
-  checkbox: HTMLInputElement,
-  li: HTMLLIElement,
-  span: HTMLSpanElement | null
-): boolean {
-  try {
-    checkbox.checked = checked;
-    if (checked) {
-      checkbox.setAttribute("checked", "checked");
-    } else {
-      checkbox.removeAttribute("checked");
-    }
-    li.setAttribute("data-checked", String(checked));
-    if (span) span.classList.toggle("checkbox-checked", checked);
-    return true;
-  } catch {
-    return false;
-  }
-}
+export { synchronizeCheckboxState } from "./blocks";
 
 // Handle Enter key in lists
 export function handleListEnter(editor: HTMLDivElement): boolean {

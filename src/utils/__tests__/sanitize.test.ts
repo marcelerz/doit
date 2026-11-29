@@ -12,6 +12,12 @@ describe("sanitizeHtml", () => {
     expect(sanitizeHtml('<p onclick="alert(1)">hi</p>')).not.toContain("onclick");
   });
 
+  it("keeps the number a numbered list starts at", () => {
+    // Typing "3. " starts a list at 3; without the attribute it would be back
+    // at 1 the next time the note is shown.
+    expect(sanitizeHtml('<ol start="3"><li>third</li></ol>')).toBe('<ol start="3"><li>third</li></ol>');
+  });
+
   it("keeps div, which contentEditable emits for line breaks", () => {
     // The Comments copy of this function omitted "div", so comments silently
     // lost their line structure while the editor that produced them kept it.
