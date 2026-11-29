@@ -64,4 +64,35 @@ test.describe("Rich text: inline", () => {
       await expect(body).toHaveText("a bc");
     });
   });
+
+  test.describe("paste", () => {
+    test.beforeEach(({ browserName }) => {
+      test.fixme(browserName === "firefox", "Firefox drops the data of a script-made paste event");
+    });
+
+    const paste = (editor: Parameters<typeof editorMarkup>[0], html: string, text: string) =>
+      editor.evaluate(
+        (element, [htmlData, textData]) => {
+          const data = new DataTransfer();
+          data.setData("text/html", htmlData);
+          data.setData("text/plain", textData);
+          element.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+        },
+        [html, text],
+      );
+
+    test("a Google Docs paste keeps its bold and drops its fonts and colours", async ({ page, todoApp }) => {
+      const body = await openNoteBody(page, todoApp);
+      await paste(
+        body,
+        '<b style="font-weight:normal;" id="docs-internal-guid-1"><p dir="ltr"><span style="font-size:11pt;font-family:Arial;color:#000000;font-weight:700;">Bold para</span></p><p dir="ltr"><span style="font-size:11pt;color:#000000;">Second para</span></p></b>',
+        "Bold para\nSecond para",
+      );
+
+      const html = await body.evaluate((element) => element.innerHTML);
+      expect(html).not.toMatch(/style=|font-family|color/);
+      await expect(body.locator("b")).toHaveText("Bold para");
+      await expect(body).toContainText("Second para");
+    });
+  });
 });

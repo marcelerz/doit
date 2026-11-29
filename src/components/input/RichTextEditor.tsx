@@ -11,6 +11,7 @@ import {
 } from "@/utils/richText/selection";
 import { applyMarkdownTrigger, setBlockType, type BlockType } from "@/utils/richText/blocks";
 import { tidyAfterNativeEdit } from "@/utils/richText/normalize";
+import { cleanPastedHtml } from "@/utils/richText/paste";
 import { EditorHistory, changeKindOf, type ChangeKind, type HistoryState } from "@/utils/richText/history";
 import {
   codeEndingAtCaret,
@@ -812,7 +813,7 @@ export default function RichTextEditor({
               const text = e.clipboardData.getData("text/plain");
 
               const inserted = html
-                ? insertHtmlAtCaret(editor, sanitizeHtml(html))
+                ? insertHtmlAtCaret(editor, cleanPastedHtml(html))
                 : insertTextAtCaret(editor, text);
               if (inserted) emitChange();
             }}
