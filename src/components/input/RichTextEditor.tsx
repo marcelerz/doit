@@ -81,8 +81,14 @@ export default function RichTextEditor({
   const domValueRef = useRef<string | null>(null);
   /** HTML waiting on the debounce, so blur and unmount can still commit it. */
   const pendingHtmlRef = useRef<string | null>(null);
-  /** The last HTML actually handed to onChange, for spotting our own echo. */
-  const lastEmittedRef = useRef<string | null>(null);
+  /**
+   * The HTML most recently handed to onChange, newest last, for spotting our
+   * own values coming back. Not only the last one: the note view autosaves and
+   * then copies the saved note back in, and a save that read its state just
+   * before the newest change arrived sends back an older value of ours.
+   */
+  const recentEmittedRef = useRef<string[]>([]);
+  const RECENT_EMITTED = 20;
 
   // Selection with timestamp for staleness detection
   const savedSelectionRef = useRef<{ range: Range; timestamp: number } | null>(null);
@@ -101,7 +107,9 @@ export default function RichTextEditor({
   }, [onChange]);
 
   const fire = useCallback((html: string) => {
-    lastEmittedRef.current = html;
+    const recent = recentEmittedRef.current.filter((earlier) => earlier !== html);
+    recent.push(html);
+    recentEmittedRef.current = recent.slice(-RECENT_EMITTED);
     onChangeRef.current(html);
   }, []);
 
@@ -162,18 +170,20 @@ export default function RichTextEditor({
     const next = value ?? "";
     if (next === domValueRef.current) return;
 
-    // `value` lags a debounce behind the DOM, so a keystroke landing while the
-    // last change is still in flight makes the parent echo back text the user
-    // has already moved past. Writing that would undo the keystroke. An echo is
-    // only ignorable while the user is in the box; once focus is gone, whatever
+    // `value` lags behind the DOM -- a debounce here, an autosave in the note
+    // view -- so the parent can echo back text the user has already moved
+    // past. Writing that would undo the edit. A value this editor sent itself
+    // is never news while the user is in the box; once focus is gone, whatever
     // the parent says is the truth.
     const focused = document.activeElement === editor;
-    if (focused && next === lastEmittedRef.current) return;
+    if (focused && recentEmittedRef.current.includes(next)) return;
 
     const caret = focused ? getSelectionOffsets(editor) : null;
 
     editor.innerHTML = sanitizeHtml(next);
     domValueRef.current = next;
+    // The content is someone else's now; our earlier values are history.
+    recentEmittedRef.current = [];
 
     if (caret !== null) setSelectionOffsets(editor, caret);
   }, [value, isEditing]);

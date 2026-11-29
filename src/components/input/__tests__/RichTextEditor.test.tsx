@@ -83,6 +83,46 @@ describe("filling the editor from `value`", () => {
   });
 });
 
+describe("a value coming back from the parent while the user is in the box", () => {
+  // jsdom does not focus a contenteditable; a tabindex makes it focusable.
+  function focusEditor() {
+    editor().tabIndex = 0;
+    editor().focus();
+  }
+
+  it("ignores an older value of its own, which an autosave can send back late", () => {
+    // The note view autosaves what it last heard and then copies the saved note
+    // back into the editor. When the save reads its state a moment before the
+    // editor's newer change lands, the copy is an older value of the editor's
+    // own -- and writing it undid the user's last edit.
+    const props = { onChange: jest.fn(), alwaysEditable: true };
+    const { rerender } = render(<RichTextEditor value="" {...props} />);
+    focusEditor();
+    typeInto("<div>one</div>");
+    settle();
+    rerender(<RichTextEditor value="<div>one</div>" {...props} />);
+    typeInto("<div>one two</div>");
+    settle();
+    rerender(<RichTextEditor value="<div>one two</div>" {...props} />);
+
+    rerender(<RichTextEditor value="<div>one</div>" {...props} />);
+
+    expect(editor().innerHTML).toBe("<div>one two</div>");
+  });
+
+  it("still applies a value it never sent, from somewhere else", () => {
+    const props = { onChange: jest.fn(), alwaysEditable: true };
+    const { rerender } = render(<RichTextEditor value="" {...props} />);
+    focusEditor();
+    typeInto("<div>one</div>");
+    settle();
+
+    rerender(<RichTextEditor value="<div>from another tab</div>" {...props} />);
+
+    expect(editor().innerHTML).toBe("<div>from another tab</div>");
+  });
+});
+
 describe("emitting changes", () => {
   it("debounces typing into one call", () => {
     const onChange = jest.fn();
