@@ -14,11 +14,28 @@
  * it: style, foreign classes and data attributes go, paragraphs become the
  * editor's divs, whitespace from the source collapses, checklist items get
  * their checkbox back, and links get the editor's own target and rel.
+ *
+ * Then it has to fit where it lands. Dropped in at the caret as it was, a
+ * list pasted into a heading made <h1>He<ul>...</ul>ad</h1>, and several lines
+ * pasted into a list item stayed one item. Now pasted blocks split the line
+ * they land in and go between its halves; inside a list, every pasted line
+ * becomes an item of that list.
  */
 
 import { sanitizeHtml } from "@/utils/sanitize";
-import { repairChecklistItem } from "./normalize";
-import { isBlock } from "./lines";
+import { repairChecklistItem, tidyAfterNativeEdit } from "./normalize";
+import { collectLines, isBlock } from "./lines";
+import {
+  caretLine,
+  createBulletListItem,
+  createCheckboxListItem,
+  insertAtTopLevel,
+  listKindOf,
+  mergeWithNeighbours,
+  type ListKind,
+} from "./blocks";
+import { deleteSelection, splitItem } from "./keyHandlers";
+import { getRangeIn, getSelectionOffsets, insertFragmentAtCaret, setSelectionOffsets } from "./selection";
 
 const EDITOR_CLASSES = new Set(["checklist", "checkbox-item", "checkbox-checked"]);
 
@@ -153,4 +170,217 @@ export function cleanPastedHtml(html: string): string {
   after.innerHTML = sanitizeHtml(before.innerHTML);
   tidy(after.content);
   return after.innerHTML;
+}
+
+const isList = (node: Node) => node.nodeName === "UL" || node.nodeName === "OL";
+
+/** The line-aware length of everything in the editor, as selection offsets count it. */
+function contentLength(editor: HTMLElement): number {
+  const lines = collectLines(editor);
+  return lines.reduce((sum, line) => sum + line.length, 0) + Math.max(0, lines.length - 1);
+}
+
+/** Whether an item's own line, leaving out its checkbox and sub-lists, is empty. */
+function itemLineIsEmpty(li: Element): boolean {
+  return Array.from(li.childNodes).every((child) => isList(child) || child.nodeName === "INPUT" || (child.textContent ?? "") === "");
+}
+
+/** The lines of pasted content, each as the nodes on it; empty lines are left out. */
+function linesOf(nodes: Node[]): Node[][] {
+  const lines: Node[][] = [];
+  let run: Node[] = [];
+  const flush = () => {
+    if (run.some((node) => (node.textContent ?? "") !== "")) lines.push(run);
+    run = [];
+  };
+  for (const node of nodes) {
+    if (node.nodeName === "INPUT") continue;
+    if (node.nodeName === "BR") {
+      flush();
+    } else if (isBlock(node)) {
+      flush();
+      lines.push(...linesOf(Array.from(node.childNodes)));
+    } else {
+      run.push(node);
+    }
+  }
+  flush();
+  return lines;
+}
+
+function itemOf(kind: ListKind, nodes: Node[]): HTMLLIElement {
+  const li = kind === "checklist" ? createCheckboxListItem("") : createBulletListItem("");
+  (kind === "checklist" ? li.querySelector("span")! : li).append(...nodes);
+  return li;
+}
+
+/** A pasted item made into an item of the list it goes into; its sub-lists stay as they are. */
+function fitItem(li: HTMLLIElement, kind: ListKind): HTMLLIElement {
+  const isChecklistItem = li.classList.contains("checkbox-item");
+  if (kind === "checklist" && !isChecklistItem) {
+    li.className = "checkbox-item";
+    li.setAttribute("data-checked", "false");
+    repairChecklistItem(li);
+  } else if (kind !== "checklist" && isChecklistItem) {
+    li.querySelector(":scope > input")?.remove();
+    const span = li.querySelector(":scope > span");
+    if (span) unwrap(span);
+    li.removeAttribute("class");
+    li.removeAttribute("data-checked");
+  }
+  return li;
+}
+
+/**
+ * Pasted content in a list item: the item splits at the caret and every
+ * pasted line goes between the halves as an item of the same list. Pasted
+ * list items keep their sub-lists; a half left empty goes.
+ */
+function pasteIntoItem(li: HTMLLIElement, point: { node: Node; offset: number }, fragment: DocumentFragment): boolean {
+  const kind = listKindOf(li.parentElement!);
+  const items: HTMLLIElement[] = [];
+  let loose: Node[] = [];
+  const flushLoose = () => {
+    for (const line of linesOf(loose)) items.push(itemOf(kind, line));
+    loose = [];
+  };
+  for (const node of Array.from(fragment.childNodes)) {
+    if (isList(node)) {
+      flushLoose();
+      for (const child of Array.from((node as Element).children)) {
+        if (child.tagName === "LI") items.push(fitItem(child as HTMLLIElement, kind));
+      }
+    } else {
+      loose.push(node);
+    }
+  }
+  flushLoose();
+  if (items.length === 0) return false;
+
+  const next = splitItem(li, point);
+  next.before(...items);
+  if (itemLineIsEmpty(li)) li.remove();
+  if (itemLineIsEmpty(next)) {
+    const last = items[items.length - 1];
+    for (const list of Array.from(next.childNodes).filter(isList)) last.appendChild(list);
+    next.remove();
+  }
+  return true;
+}
+
+/**
+ * Pasted blocks anywhere else: the line splits at the caret and they go
+ * between the halves, at the top level -- or, when they are plain lines and
+ * the caret is in a quote, as lines of the quote. Inline content between
+ * pasted blocks becomes a line of its own, and a pasted list or quote joins
+ * one of its kind next to it.
+ */
+function pasteAsBlocks(editor: HTMLElement, point: { node: Node; offset: number }, fragment: DocumentFragment): void {
+  const blocks: Node[] = [];
+  let run: HTMLDivElement | null = null;
+  for (const node of Array.from(fragment.childNodes)) {
+    if (isBlock(node)) {
+      run = null;
+      blocks.push(node);
+    } else {
+      if (!run) blocks.push((run = document.createElement("div")));
+      run.appendChild(node);
+    }
+  }
+
+  const element = point.node.nodeType === Node.ELEMENT_NODE ? (point.node as Element) : point.node.parentElement;
+  const quote = element?.closest("blockquote");
+  const plainLines = blocks.every((block) => block.nodeName === "DIV" && !Array.from(block.childNodes).some(isBlock));
+  if (quote && editor.contains(quote) && plainLines) {
+    insertAtTopLevel(quote as HTMLElement, point, blocks);
+    return;
+  }
+  if (editor.textContent === "" && !editor.querySelector("input")) {
+    editor.replaceChildren(...blocks);
+    return;
+  }
+  insertAtTopLevel(editor, point, blocks);
+  for (const block of blocks) {
+    if (block.parentNode === editor && (isList(block) || block.nodeName === "BLOCKQUOTE")) mergeWithNeighbours(block as HTMLElement);
+  }
+}
+
+/**
+ * Put a pasted fragment in at the caret. Inline content goes in where the
+ * caret is; block content splits the line, and the caret ends after the last
+ * pasted line.
+ */
+function insertPastedFragment(editor: HTMLElement, fragment: DocumentFragment): boolean {
+  if (!Array.from(fragment.childNodes).some(isBlock)) return insertFragmentAtCaret(editor, fragment);
+
+  const range = getRangeIn(editor);
+  const offsets = getSelectionOffsets(editor);
+  if (!range || !offsets) return false;
+  const point = { node: range.startContainer, offset: range.startOffset };
+
+  // The caret ends where the content after it begins, which is the same
+  // distance from the end before and after: one more when the rest of the
+  // caret's line is now a line of its own.
+  const hit = caretLine(collectLines(editor), offsets.start);
+  const restOfLine = hit !== null && hit.base + hit.line.length > offsets.start;
+  const fromEnd = contentLength(editor) - offsets.start;
+
+  const element = point.node.nodeType === Node.ELEMENT_NODE ? (point.node as Element) : point.node.parentElement;
+  const li = element?.closest("li");
+  if (li && editor.contains(li)) {
+    if (!pasteIntoItem(li, point, fragment)) return false;
+  } else {
+    pasteAsBlocks(editor, point, fragment);
+  }
+
+  const caret = Math.max(0, contentLength(editor) - fromEnd - (restOfLine ? 1 : 0));
+  setSelectionOffsets(editor, { start: caret, end: caret, backward: false });
+  return true;
+}
+
+/** Delete the selection the way the browser does, so items and blocks join, before a paste. */
+function clearSelection(editor: HTMLElement): boolean {
+  const range = getRangeIn(editor);
+  if (!range) return false;
+  if (!range.collapsed) {
+    deleteSelection(editor);
+    tidyAfterNativeEdit(editor);
+  }
+  return getRangeIn(editor) !== null;
+}
+
+/** Insert pasted HTML, already cleaned, at the caret. */
+export function insertPastedHtml(editor: HTMLElement, html: string): boolean {
+  if (!clearSelection(editor)) return false;
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  return insertPastedFragment(editor, document.importNode(template.content, true));
+}
+
+/**
+ * Insert pasted plain text at the caret: in a list item each line becomes an
+ * item; anywhere else the lines stay lines of the block, with their leading
+ * spaces kept. Built out of text nodes rather than an escaped HTML string, so
+ * there is no escaping to get wrong -- text from a terminal is full of angle
+ * brackets and ampersands that mean nothing.
+ */
+export function insertPastedText(editor: HTMLElement, text: string): boolean {
+  if (!clearSelection(editor)) return false;
+  const lines = text.split(/\r\n|\r|\n/);
+
+  const range = getRangeIn(editor)!;
+  const start = range.startContainer;
+  const inItem = (start.nodeType === Node.ELEMENT_NODE ? (start as Element) : start.parentElement)?.closest("li");
+  if (lines.length > 1 && inItem && editor.contains(inItem)) {
+    const fragment = document.createDocumentFragment();
+    fragment.append(...linesToDivs(document, lines));
+    return insertPastedFragment(editor, fragment);
+  }
+
+  const fragment = document.createDocumentFragment();
+  lines.forEach((line, index) => {
+    if (index > 0) fragment.appendChild(document.createElement("br"));
+    if (line !== "") fragment.appendChild(document.createTextNode(keepIndentation(line)));
+  });
+  return insertFragmentAtCaret(editor, fragment);
 }

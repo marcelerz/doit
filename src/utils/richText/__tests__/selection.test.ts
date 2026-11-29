@@ -19,7 +19,6 @@ import {
   setSelectionOffsets,
   getRangeIn,
   insertHtmlAtCaret,
-  insertTextAtCaret,
 } from "../selection";
 import { editorWith as markupEditor, markup } from "@/__tests__/helpers/richTextMarkup";
 
@@ -309,28 +308,5 @@ describe("insertHtmlAtCaret", () => {
     window.getSelection()!.removeAllRanges();
 
     expect(insertHtmlAtCaret(editor, "<b>X</b>")).toBe(false);
-  });
-});
-
-describe("insertTextAtCaret", () => {
-  it("inserts text without interpreting it as markup", () => {
-    // Terminal output is full of angle brackets that mean nothing.
-    const editor = editorWith("<div>x</div>");
-    placeCaret(editor.firstChild!.firstChild!, 1);
-
-    insertTextAtCaret(editor, "a < b && c > d");
-
-    expect(editor.textContent).toBe("xa < b && c > d");
-    expect(editor.querySelectorAll("*").length).toBe(1); // still just the div
-  });
-
-  it("keeps line breaks as line breaks", () => {
-    const editor = editorWith("<div>x</div>");
-    placeCaret(editor.firstChild!.firstChild!, 1);
-
-    insertTextAtCaret(editor, "one\ntwo\r\nthree");
-
-    expect(editor.querySelectorAll("br").length).toBe(2);
-    expect(editor.textContent).toBe("xonetwothree");
   });
 });

@@ -94,5 +94,32 @@ test.describe("Rich text: inline", () => {
       await expect(body.locator("b")).toHaveText("Bold para");
       await expect(body).toContainText("Second para");
     });
+
+    test("a list pasted into a heading splits the heading around it", async ({ page, todoApp }) => {
+      const body = await openNoteBody(page, todoApp);
+      await setEditorMarkup(body, "<h1>He|ad</h1>");
+
+      await paste(body, "<ul><li>a</li><li>b</li></ul>", "a\nb");
+
+      expect(await editorMarkup(body)).toBe("<h1>He</h1><ul><li>a</li><li>b|</li></ul><h1>ad</h1>");
+    });
+
+    test("plain lines pasted into a list item become items", async ({ page, todoApp }) => {
+      const body = await openNoteBody(page, todoApp);
+      await setEditorMarkup(body, "<ul><li>x|</li></ul>");
+
+      await paste(body, "", "a\nb");
+
+      expect(await editorMarkup(body)).toBe("<ul><li>x</li><li>a</li><li>b|</li></ul>");
+    });
+
+    test("plain text keeps its leading spaces", async ({ page, todoApp }) => {
+      const body = await openNoteBody(page, todoApp);
+      await setEditorMarkup(body, "<div>x|</div>");
+
+      await paste(body, "", "  y");
+
+      expect(await editorMarkup(body)).toBe("<div>x&nbsp;&nbsp;y|</div>");
+    });
   });
 });

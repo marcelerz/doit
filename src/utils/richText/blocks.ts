@@ -89,7 +89,7 @@ export function isListKind(type: BlockType): type is ListKind {
   return LIST_KINDS.has(type);
 }
 
-function listKindOf(list: Element): ListKind {
+export function listKindOf(list: Element): ListKind {
   if (list.tagName === "OL") return "ordered";
   return list.classList.contains("checklist") ? "checklist" : "bullet";
 }
@@ -215,6 +215,44 @@ function edgeDescendant(node: Node, first: boolean): Node {
 }
 
 /**
+ * Put nodes among a container's children -- the editor's, or a quote's -- at
+ * a point inside it: everything between the container and the point is split
+ * in two there, the nodes go between the halves, and halves left empty are
+ * removed.
+ */
+export function insertAtTopLevel(container: HTMLElement, point: { node: Node; offset: number }, nodes: Node[]): void {
+  if (point.node === container) {
+    const reference = container.childNodes[point.offset] ?? null;
+    for (const node of nodes) container.insertBefore(node, reference);
+    return;
+  }
+  let top: Node = point.node;
+  while (top.parentNode !== container) top = top.parentNode!;
+  const after = document.createRange();
+  after.setStart(point.node, point.offset);
+  after.setEnd(container, indexIn(top) + 1);
+  const tail = after.extractContents();
+  const tailTop = tail.firstChild;
+  const reference = top.nextSibling;
+  for (const node of nodes) container.insertBefore(node, reference);
+  container.insertBefore(tail, reference);
+
+  const removeIfEmpty = (node: Node) => {
+    if (node.parentNode && node.nodeType === Node.ELEMENT_NODE && STRUCTURE.has((node as Element).tagName) && !hasContent(node)) {
+      (node as Element).remove();
+    } else if (node.parentNode && node.nodeType === Node.TEXT_NODE && (node as Text).data === "") {
+      (node as Text).remove();
+    }
+  };
+  pruneUpwards(edgeDescendant(top, false), container);
+  removeIfEmpty(top);
+  if (tailTop && tailTop.parentNode) {
+    pruneUpwards(edgeDescendant(tailTop, true), container);
+    removeIfEmpty(tailTop);
+  }
+}
+
+/**
  * Move one line out into a plain div at the top level, where it was.
  *
  * The line's nodes move -- they are not copied as text -- so bold, links and
@@ -238,30 +276,7 @@ export function isolateLine(editor: HTMLElement, line: Line): HTMLDivElement {
   div.appendChild(content);
   ensureEditable(div);
 
-  const point = { node: range.startContainer, offset: range.startOffset };
-  if (point.node === editor) {
-    editor.insertBefore(div, editor.childNodes[point.offset] ?? null);
-  } else {
-    let top: Node = point.node;
-    while (top.parentNode !== editor) top = top.parentNode!;
-    const after = document.createRange();
-    after.setStart(point.node, point.offset);
-    after.setEnd(editor, indexIn(top) + 1);
-    const tail = after.extractContents();
-    const tailTop = tail.firstChild;
-    editor.insertBefore(div, top.nextSibling);
-    editor.insertBefore(tail, div.nextSibling);
-    pruneUpwards(edgeDescendant(top, false), editor);
-    if (top.parentNode && !hasContent(top) && top.nodeType === Node.ELEMENT_NODE && STRUCTURE.has((top as Element).tagName)) {
-      (top as Element).remove();
-    }
-    if (tailTop && tailTop.parentNode) {
-      pruneUpwards(edgeDescendant(tailTop, true), editor);
-      if (tailTop.parentNode && tailTop.nodeType === Node.ELEMENT_NODE && STRUCTURE.has((tailTop as Element).tagName) && !hasContent(tailTop)) {
-        (tailTop as Element).remove();
-      }
-    }
-  }
+  insertAtTopLevel(editor, { node: range.startContainer, offset: range.startOffset }, [div]);
 
   // A <br> left right before the div ended the previous line; the div ends it now.
   const before = div.previousSibling;
@@ -318,7 +333,7 @@ function reshapeItem(li: HTMLLIElement, kind: ListKind): void {
 }
 
 /** Join a list or quote with siblings of the same kind on either side. */
-function mergeWithNeighbours(element: HTMLElement): HTMLElement {
+export function mergeWithNeighbours(element: HTMLElement): HTMLElement {
   const sameKind = (other: Element | null): other is HTMLElement => {
     if (!other || other.tagName !== element.tagName) return false;
     if (element.tagName === "BLOCKQUOTE") return true;

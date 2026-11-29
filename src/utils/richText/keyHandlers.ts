@@ -59,7 +59,7 @@ function ensureItemLine(li: HTMLLIElement): void {
 }
 
 /** Split an item at the caret: the tail, sub-lists included, goes into a new item after it. */
-function splitItem(li: HTMLLIElement, at: { node: Node; offset: number }): void {
+export function splitItem(li: HTMLLIElement, at: { node: Node; offset: number }): HTMLLIElement {
   const range = document.createRange();
   range.setStart(at.node, at.offset);
   range.setEnd(li, li.childNodes.length);
@@ -84,6 +84,7 @@ function splitItem(li: HTMLLIElement, at: { node: Node; offset: number }): void 
   li.after(next);
   ensureItemLine(li);
   ensureItemLine(next);
+  return next;
 }
 
 /** Split a block at the caret into itself and a new div holding the tail. */
