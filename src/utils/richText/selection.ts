@@ -215,16 +215,3 @@ export function insertFragmentAtCaret(editor: HTMLElement, fragment: DocumentFra
   }
   return true;
 }
-
-/**
- * Insert HTML at the caret.
- *
- * The caller sanitises: this parses whatever it is handed. It replaces
- * document.execCommand("insertHTML"), which is deprecated, normalises the
- * markup on the way in, and gives no way to tell whether it did anything.
- */
-export function insertHtmlAtCaret(editor: HTMLElement, html: string): boolean {
-  const template = document.createElement("template");
-  template.innerHTML = html;
-  return insertFragmentAtCaret(editor, document.importNode(template.content, true));
-}

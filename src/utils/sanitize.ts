@@ -73,40 +73,22 @@ const ALLOWED_PROTOCOLS = ["http:", "https:", "mailto:", "tel:"];
  * @returns Sanitized URL string or null if invalid/dangerous
  */
 export function sanitizeUrl(url: string): string | null {
-  if (!url?.trim()) return null;
-  const lower = url.trim().toLowerCase();
+  const trimmed = url?.trim() ?? "";
+  if (trimmed === "") return null;
+  const lower = trimmed.toLowerCase();
 
   // Block dangerous protocols
   if (DANGEROUS_PROTOCOLS.some((p) => lower.startsWith(p))) return null;
 
   // If no protocol specified, add https://
-  if (!url.match(/^[a-zA-Z][a-zA-Z0-9+.-]*:/)) {
-    return `https://${url.trim()}`;
+  if (!trimmed.match(/^[a-zA-Z][a-zA-Z0-9+.-]*:/)) {
+    return `https://${trimmed}`;
   }
 
   // Only allow specific protocols
   if (!ALLOWED_PROTOCOLS.some((p) => lower.startsWith(p))) return null;
 
-  return url.trim();
-}
-
-/**
- * Escape a value being interpolated into a double-quoted HTML attribute.
- *
- * sanitizeUrl checks the scheme but leaves quotes intact, so a URL of
- * `https://x" onmouseover="alert(1)//` still closes the attribute when the
- * surrounding HTML is built as a string by hand.
- *
- * @param value - Raw attribute value
- * @returns The value with characters that could end the attribute escaped
- */
-export function escapeHtmlAttribute(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
+  return trimmed;
 }
 
 /**

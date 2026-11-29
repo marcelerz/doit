@@ -637,6 +637,9 @@ export function TodoApp() {
       // will not open while the search box has focus is a palette you cannot
       // reach from where you most want it.
       if ((e.key === "k" || e.key === "K") && (e.metaKey || e.ctrlKey)) {
+        // A rich-text editor takes Cmd+K for its link field, and its handler
+        // runs first; the palette opening over that field took the URL.
+        if (e.defaultPrevented) return;
         e.preventDefault();
         setIsCommandPaletteOpen((previous) => !previous);
         return;

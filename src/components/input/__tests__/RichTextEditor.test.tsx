@@ -728,7 +728,7 @@ describe("links", () => {
     fireEvent.keyDown(input, { key: "Enter" });
   };
 
-  it("wraps the selection in a link", () => {
+  it("wraps the selection in a link, with no inline style", () => {
     const onChange = jest.fn();
     render(<RichTextEditor value="doit" onChange={onChange} alwaysEditable />);
 
@@ -738,16 +738,28 @@ describe("links", () => {
     const link = editor().querySelector("a")!;
     expect(link.getAttribute("href")).toBe("https://example.com");
     expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+    expect(link.hasAttribute("style")).toBe(false);
     expect(link.textContent).toBe("doit");
     expect(onChange).toHaveBeenCalled();
   });
 
-  it("refuses a javascript: URL", () => {
+  it("refuses a javascript: URL, saying so and keeping the field open", () => {
+    // It used to close the field and do nothing, which looked like a bug.
     render(<RichTextEditor value="doit" onChange={jest.fn()} alwaysEditable />);
 
     apply("javascript:alert(1)");
 
     expect(editor().querySelector("a")).toBeNull();
+    expect(screen.getByRole("alert").textContent).toBe("That link type isn't allowed");
+    expect(screen.getByLabelText("Link URL")).toBeTruthy();
+  });
+
+  it("trims the URL", () => {
+    render(<RichTextEditor value="doit" onChange={jest.fn()} alwaysEditable />);
+
+    apply("  https://example.com/  ");
+
+    expect(editor().querySelector("a")!.getAttribute("href")).toBe("https://example.com/");
   });
 
   it("escapes quotes in the URL, so it cannot break out of the attribute", () => {
@@ -762,8 +774,9 @@ describe("links", () => {
     expect(link.hasAttribute("onmouseover")).toBe(false);
   });
 
-  it("forgets a selection that has gone stale", () => {
-    // A range saved half an hour ago points at nodes that may be long gone.
+  it("links what was selected when the field opened, however long ago", () => {
+    // The selection is kept as positions in the text, not as a Range into
+    // nodes that may since have gone, so it no longer expires after 30 seconds.
     render(<RichTextEditor value="doit" onChange={jest.fn()} alwaysEditable />);
     const input = openDialog();
 
@@ -773,18 +786,62 @@ describe("links", () => {
     fireEvent.change(input, { target: { value: "https://example.com" } });
     fireEvent.keyDown(input, { key: "Enter" });
 
-    expect(editor().querySelector("a")).toBeNull();
+    expect(editor().querySelector("a")!.textContent).toBe("doit");
     expect(screen.queryByPlaceholderText("https://...")).toBeNull();
   });
 
-  it("closes on Escape without changing anything", () => {
+  it("closes only the field on Escape, without changing anything", () => {
+    // Escape went on to close the whole note or task the editor was in.
     render(<RichTextEditor value="doit" onChange={jest.fn()} alwaysEditable />);
     const input = openDialog();
+    const elsewhere = jest.fn();
+    document.addEventListener("keydown", elsewhere);
 
     fireEvent.keyDown(input, { key: "Escape" });
+    document.removeEventListener("keydown", elsewhere);
 
     expect(screen.queryByPlaceholderText("https://...")).toBeNull();
     expect(editor().innerHTML).toBe("doit");
+    expect(elsewhere).not.toHaveBeenCalled();
+  });
+
+  it("is a labelled field that a click can focus", () => {
+    render(<RichTextEditor value="doit" onChange={jest.fn()} alwaysEditable />);
+    openDialog();
+
+    // The toolbar keeps focus in the editor for its buttons, and did so for
+    // this field too, so once focus had left it nothing could click back in.
+    expect(fireEvent.mouseDown(screen.getByLabelText("Link URL"))).toBe(true);
+  });
+
+  it("puts in the URL as a link where the caret is, when nothing is selected", () => {
+    render(<RichTextEditor value="<div>see </div>" onChange={jest.fn()} alwaysEditable />);
+    const text = editor().querySelector("div")!.firstChild!;
+    window.getSelection()!.setBaseAndExtent(text, 4, text, 4);
+    fireEvent.click(screen.getByTitle("Link (⌘K)"));
+
+    fireEvent.change(screen.getByLabelText("Link URL"), { target: { value: "https://example.com/" } });
+    fireEvent.keyDown(screen.getByLabelText("Link URL"), { key: "Enter" });
+
+    expect(editor().querySelector("a")!.textContent).toBe("https://example.com/");
+  });
+
+  it("edits the link the caret is in, and removes it", () => {
+    render(<RichTextEditor value='<div><a href="https://old.test/">doit</a></div>' onChange={jest.fn()} alwaysEditable />);
+    const text = editor().querySelector("a")!.firstChild!;
+    const caretInLink = () => window.getSelection()!.setBaseAndExtent(text, 2, text, 2);
+    caretInLink();
+    fireEvent.click(screen.getByTitle("Link (⌘K)"));
+
+    fireEvent.change(screen.getByLabelText("Link URL"), { target: { value: "https://new.test/" } });
+    fireEvent.keyDown(screen.getByLabelText("Link URL"), { key: "Enter" });
+    expect(editor().querySelectorAll("a")).toHaveLength(1);
+    expect(editor().querySelector("a")!.getAttribute("href")).toBe("https://new.test/");
+
+    caretInLink();
+    fireEvent.click(screen.getByTitle("Link (⌘K)"));
+    fireEvent.click(screen.getByRole("button", { name: "Remove link" }));
+    expect(editor().innerHTML).toBe("<div>doit</div>");
   });
 
   it("prefills the dialog with an existing link's URL", () => {

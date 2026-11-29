@@ -1,17 +1,17 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
-import { sanitizeHtml, escapeHtmlAttribute, sanitizeUrl } from "@/utils/sanitize";
+import { sanitizeHtml, sanitizeUrl } from "@/utils/sanitize";
 import {
   isRangeValid,
   getSelectionOffsets,
   setSelectionOffsets,
   getRangeIn,
   placeCaretAtContentEnd,
-  insertHtmlAtCaret,
+  type SelectionOffsets,
 } from "@/utils/richText/selection";
 import { applyMarkdownTrigger, setBlockType, type BlockType } from "@/utils/richText/blocks";
 import { tidyAfterNativeEdit } from "@/utils/richText/normalize";
 import { cleanAfterDrop, cleanPastedHtml, insertPastedHtml, insertPastedText } from "@/utils/richText/paste";
-import { linkAt, openLink } from "@/utils/richText/links";
+import { linkAt, linkInRange, openLink, removeLink, setLink } from "@/utils/richText/links";
 import { EditorHistory, changeKindOf, type ChangeKind, type HistoryState } from "@/utils/richText/history";
 import {
   codeEndingAtCaret,
@@ -66,6 +66,9 @@ export default function RichTextEditor({
 }: RichTextEditorProps) {
   const [showLinkInput, setShowLinkInput] = useState(false);
   const [linkUrl, setLinkUrl] = useState("");
+  const [linkError, setLinkError] = useState<string | null>(null);
+  /** Whether the link field opened on an existing link, which it can then remove. */
+  const [editingLink, setEditingLink] = useState(false);
   const [isEditing, setIsEditing] = useState(alwaysEditable);
   const editorRef = useRef<HTMLDivElement | null>(null);
   const displayRef = useRef<HTMLDivElement>(null);
@@ -94,9 +97,12 @@ export default function RichTextEditor({
   const recentEmittedRef = useRef<string[]>([]);
   const RECENT_EMITTED = 20;
 
-  // Selection with timestamp for staleness detection
-  const savedSelectionRef = useRef<{ range: Range; timestamp: number } | null>(null);
-  const SELECTION_STALE_MS = 30000;
+  /**
+   * The selection when the link field opened, as positions in the text: a
+   * Range points at nodes, which the user may have changed since, so a saved
+   * one had to expire.
+   */
+  const linkOffsetsRef = useRef<SelectionOffsets | null>(null);
 
   /**
    * Inline code state. `codeExitRef` is a code span whose end the caret is at
@@ -260,7 +266,6 @@ export default function RichTextEditor({
   // 150ms, because this cleared the timer without running it.
   useEffect(() => {
     return () => {
-      savedSelectionRef.current = null;
       if (onChangeTimeoutRef.current) {
         clearTimeout(onChangeTimeoutRef.current);
         onChangeTimeoutRef.current = null;
@@ -298,118 +303,58 @@ export default function RichTextEditor({
     [sanitizedValue, linkPatterns],
   );
 
-  const applyLink = () => {
-    if (!linkUrl || !editorRef.current || !savedSelectionRef.current) return;
-
-    const { range, timestamp } = savedSelectionRef.current;
-
-    // Check for staleness
-    if (Date.now() - timestamp > SELECTION_STALE_MS) {
-      setShowLinkInput(false);
-      setLinkUrl("");
-      savedSelectionRef.current = null;
-      return;
-    }
-
-    // Validate range is still valid
-    if (!isRangeValid(range)) {
-      setShowLinkInput(false);
-      setLinkUrl("");
-      savedSelectionRef.current = null;
-      return;
-    }
-
-    // Ensure range is within editor
-    if (!editorRef.current.contains(range.commonAncestorContainer)) {
-      setShowLinkInput(false);
-      setLinkUrl("");
-      savedSelectionRef.current = null;
-      return;
-    }
-
-    // Sanitize the URL
-    const sanitizedUrl = sanitizeUrl(linkUrl);
-    if (!sanitizedUrl) {
-      setShowLinkInput(false);
-      setLinkUrl("");
-      savedSelectionRef.current = null;
-      return;
-    }
-
-    // Restore the selection
-    const selection = window.getSelection();
-    if (selection) {
-      selection.removeAllRanges();
-      selection.addRange(range);
-
-      // Get the selected content with HTML formatting preserved
-      const fragment = range.cloneContents();
-      const div = document.createElement("div");
-      div.appendChild(fragment);
-      const selectedHtml = div.innerHTML;
-      const selectedText = selection.toString();
-
-      if (selectedText) {
-        // Sanitize selectedHtml to prevent XSS, then create the link
-        const sanitizedSelectedHtml = sanitizeHtml(selectedHtml);
-        // sanitizedUrl has had its scheme checked but not its quotes escaped,
-        // so `https://x" onmouseover="...` would still break out of the
-        // attribute and into the live contentEditable DOM.
-        const linkHtml = `<a href="${escapeHtmlAttribute(sanitizedUrl)}" target="_blank" rel="noopener noreferrer" style="color: #2563eb; text-decoration: underline; cursor: pointer;">${sanitizedSelectedHtml}</a>`;
-
-        insertHtmlAtCaret(editorRef.current, linkHtml);
-        emitChange();
-
-        // Force re-style links after insertion
-        requestAnimationFrame(() => {
-          if (editorRef.current) {
-            const links = editorRef.current.querySelectorAll("a");
-            links.forEach((link) => {
-              const anchor = link as HTMLAnchorElement;
-              anchor.style.color = "#2563eb";
-              anchor.style.textDecoration = "underline";
-              anchor.style.cursor = "pointer";
-            });
-          }
-        });
-      }
-    }
-    setShowLinkInput(false);
-    setLinkUrl("");
-    savedSelectionRef.current = null;
+  const openLinkField = () => {
+    const editor = prepareToolbarAction();
+    const range = editor ? getRangeIn(editor) : null;
+    const offsets = editor ? getSelectionOffsets(editor) : null;
+    if (!editor || !range || !offsets) return;
+    const link = linkInRange(range, editor);
+    linkOffsetsRef.current = offsets;
+    setLinkUrl(link?.getAttribute("href") ?? "");
+    setEditingLink(link !== null);
+    setLinkError(null);
+    setShowLinkInput(true);
   };
 
-  // Handle link button click from toolbar
-  const handleLinkButtonClick = () => {
-    prepareToolbarAction();
-    const selection = window.getSelection();
-    if (selection && selection.rangeCount > 0) {
-      const range = selection.getRangeAt(0);
-      savedSelectionRef.current = { range: range.cloneRange(), timestamp: Date.now() };
+  const closeLinkField = () => {
+    setShowLinkInput(false);
+    setLinkUrl("");
+    setLinkError(null);
+    setEditingLink(false);
+    linkOffsetsRef.current = null;
+  };
 
-      let linkElement: HTMLAnchorElement | null = null;
-      const fragment = range.cloneContents();
+  /** Back into the editor, with the selection it had when the link field opened. */
+  const returnFromLinkField = (): HTMLElement | null => {
+    const editor = editorRef.current;
+    const offsets = linkOffsetsRef.current;
+    if (!editor) return null;
+    editor.focus();
+    if (offsets) setSelectionOffsets(editor, offsets);
+    return editor;
+  };
 
-      const container = range.commonAncestorContainer;
-      if (container.nodeType === Node.TEXT_NODE && container.parentElement) {
-        linkElement = container.parentElement.closest("a");
-      } else if (container.nodeType === Node.ELEMENT_NODE) {
-        linkElement = (container as HTMLElement).closest("a");
-      }
-
-      if (!linkElement) {
-        const div = document.createElement("div");
-        div.appendChild(fragment);
-        linkElement = div.querySelector("a");
-      }
-
-      if (linkElement && linkElement.href) {
-        setLinkUrl(linkElement.href);
-      } else {
-        setLinkUrl("");
-      }
+  const applyLink = () => {
+    if (linkUrl.trim() === "") return;
+    const url = sanitizeUrl(linkUrl);
+    if (!url) {
+      setLinkError("That link type isn't allowed");
+      return;
     }
-    setShowLinkInput(true);
+    const editor = returnFromLinkField();
+    if (editor && setLink(editor, url)) emitChange();
+    closeLinkField();
+  };
+
+  const removeLinkHere = () => {
+    const editor = returnFromLinkField();
+    if (editor && removeLink(editor)) emitChange();
+    closeLinkField();
+  };
+
+  const cancelLinkField = () => {
+    returnFromLinkField();
+    closeLinkField();
   };
 
   // Toolbar button handler - applies formatting and refocuses editor
@@ -572,7 +517,8 @@ export default function RichTextEditor({
           <div
             className="rich-text-toolbar flex flex-wrap items-center gap-0.5 px-1.5 py-1 bg-zinc-100 dark:bg-zinc-700 border-b border-zinc-300 dark:border-zinc-600"
             onMouseDown={(e) => {
-              e.preventDefault();
+              // Buttons keep focus in the editor; the link field has to take it.
+              if (!(e.target instanceof HTMLInputElement)) e.preventDefault();
               isToolbarInteractionRef.current = true;
               requestAnimationFrame(() => {
                 isToolbarInteractionRef.current = false;
@@ -602,7 +548,7 @@ export default function RichTextEditor({
               U
             </button>
             <button
-              onClick={handleLinkButtonClick}
+              onClick={openLinkField}
               className="p-1.5 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-600 rounded transition-colors"
               title="Link (⌘K)"
             >
@@ -712,18 +658,23 @@ export default function RichTextEditor({
                 <div className="w-px h-5 bg-zinc-300 dark:bg-zinc-500 mx-1" />
                 <input
                   type="text"
+                  inputMode="url"
+                  aria-label="Link URL"
+                  aria-invalid={linkError ? true : undefined}
                   value={linkUrl}
-                  onChange={(e) => setLinkUrl(e.target.value)}
+                  onChange={(e) => {
+                    setLinkUrl(e.target.value);
+                    setLinkError(null);
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
                       e.preventDefault();
                       applyLink();
                     } else if (e.key === "Escape") {
+                      // This field's Escape; the note or task around it stays open.
                       e.preventDefault();
-                      setShowLinkInput(false);
-                      setLinkUrl("");
-                      savedSelectionRef.current = null; // Clear stale selection on cancel
-                      editorRef.current?.focus();
+                      e.nativeEvent.stopImmediatePropagation();
+                      cancelLinkField();
                     }
                   }}
                   placeholder="https://..."
@@ -737,18 +688,26 @@ export default function RichTextEditor({
                 >
                   ✓
                 </button>
+                {editingLink && (
+                  <button
+                    onClick={removeLinkHere}
+                    className="px-1.5 py-1 text-xs text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-600 rounded transition-colors"
+                  >
+                    Remove link
+                  </button>
+                )}
                 <button
-                  onClick={() => {
-                    setShowLinkInput(false);
-                    setLinkUrl("");
-                    savedSelectionRef.current = null; // Clear stale selection on cancel
-                    editorRef.current?.focus();
-                  }}
+                  onClick={cancelLinkField}
                   className="p-1.5 text-xs text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300 rounded transition-colors"
                   title="Cancel"
                 >
                   ✕
                 </button>
+                {linkError && (
+                  <span role="alert" className="text-xs text-red-600 dark:text-red-400">
+                    {linkError}
+                  </span>
+                )}
               </>
             )}
           </div>
@@ -896,7 +855,7 @@ export default function RichTextEditor({
             }
             if (e.key === "k" && (e.metaKey || e.ctrlKey)) {
               e.preventDefault();
-              handleLinkButtonClick();
+              openLinkField();
               return;
             }
 

@@ -83,6 +83,79 @@ test.describe("Rich text: inline", () => {
       await body.locator("a").click({ modifiers: ["ControlOrMeta"] });
       expect((await popup).url()).toBe("https://example.com/");
     });
+
+    test("Cmd+K opens the link field, not the command palette, and links the selection", async ({ page, todoApp }) => {
+      const body = await openNoteBody(page, todoApp);
+      await setEditorMarkup(body, "<div>see {the docs}</div>");
+
+      await page.keyboard.press("ControlOrMeta+k");
+      await expect(page.getByLabel("Link URL")).toBeFocused();
+      await expect(page.getByRole("dialog", { name: "Search everything" })).toHaveCount(0);
+      await page.keyboard.type("example.com/docs");
+      await page.keyboard.press("Enter");
+
+      const link = body.locator("a");
+      await expect(link).toHaveText("the docs");
+      await expect(link).toHaveAttribute("href", "https://example.com/docs");
+      await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+      expect(await link.getAttribute("style")).toBeNull();
+    });
+
+    test("with only a caret, the URL goes in as a link", async ({ page, todoApp }) => {
+      const body = await openNoteBody(page, todoApp);
+      await setEditorMarkup(body, "<div>see |</div>");
+
+      await page.keyboard.press("ControlOrMeta+k");
+      await page.getByLabel("Link URL").fill("https://example.com/");
+      await page.keyboard.press("Enter");
+
+      await expect(body.locator("a")).toHaveText("https://example.com/");
+    });
+
+    test("linking a link again replaces it, and a link across two lines is one link on each", async ({ page, todoApp }) => {
+      const body = await openNoteBody(page, todoApp);
+      await setEditorMarkup(body, '<div>see <a href="https://old.test/">{the docs}</a></div>');
+
+      await page.keyboard.press("ControlOrMeta+k");
+      await expect(page.getByLabel("Link URL")).toHaveValue("https://old.test/");
+      await page.getByLabel("Link URL").fill("https://new.test/");
+      await page.keyboard.press("Enter");
+
+      await expect(body.locator("a")).toHaveCount(1);
+      await expect(body.locator("a")).toHaveAttribute("href", "https://new.test/");
+
+      await setEditorMarkup(body, "<div>{one</div><div>two}</div>");
+      await page.keyboard.press("ControlOrMeta+k");
+      await page.getByLabel("Link URL").fill("https://example.com/");
+      await page.keyboard.press("Enter");
+
+      await expect(body.locator(":scope > div > a")).toHaveCount(2);
+      await expect(body.locator("a div, a a")).toHaveCount(0);
+    });
+
+    test("Escape in the link field closes only the field", async ({ page, todoApp }) => {
+      const body = await openNoteBody(page, todoApp);
+      await setEditorMarkup(body, "<div>{text}</div>");
+      await toolbarButton(body, "Link (⌘K)").click();
+
+      await page.getByLabel("Link URL").press("Escape");
+
+      await expect(page.getByLabel("Link URL")).toHaveCount(0);
+      await expect(body).toBeVisible();
+    });
+
+    test("the link field can be clicked into after typing in the note", async ({ page, todoApp }) => {
+      const body = await openNoteBody(page, todoApp);
+      await setEditorMarkup(body, "<div>{text}</div>");
+      await toolbarButton(body, "Link (⌘K)").click();
+      await body.click();
+      await page.keyboard.type("x");
+
+      await page.getByLabel("Link URL").click();
+      await page.keyboard.type("example.com");
+
+      await expect(page.getByLabel("Link URL")).toHaveValue("example.com");
+    });
   });
 
   test.describe("paste", () => {

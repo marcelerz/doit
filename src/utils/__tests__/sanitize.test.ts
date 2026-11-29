@@ -1,7 +1,7 @@
 /**
  * @jest-environment jsdom
  */
-import { sanitizeHtml, sanitizeUrl, sanitizeCssColor, escapeHtmlAttribute, isHtmlEmpty } from "../sanitize";
+import { sanitizeHtml, sanitizeUrl, sanitizeCssColor, isHtmlEmpty } from "../sanitize";
 
 describe("sanitizeHtml", () => {
   it("strips script tags", () => {
@@ -45,6 +45,11 @@ describe("sanitizeUrl", () => {
     expect(sanitizeUrl("mailto:a@b.c")).toBe("mailto:a@b.c");
   });
 
+  it("trims the URL before looking for its scheme", () => {
+    expect(sanitizeUrl("  https://example.com/  ")).toBe("https://example.com/");
+    expect(sanitizeUrl("  example.com ")).toBe("https://example.com");
+  });
+
   it("assumes https when no scheme is given", () => {
     expect(sanitizeUrl("example.com")).toBe("https://example.com");
   });
@@ -78,24 +83,6 @@ describe("sanitizeCssColor", () => {
   it("rejects an absent or empty colour", () => {
     expect(sanitizeCssColor(undefined)).toBeNull();
     expect(sanitizeCssColor("")).toBeNull();
-  });
-});
-
-describe("escapeHtmlAttribute", () => {
-  it("escapes a quote that would close the attribute", () => {
-    expect(escapeHtmlAttribute('https://x" onmouseover="alert(1)')).not.toContain('"');
-  });
-
-  it("escapes angle brackets and ampersands", () => {
-    expect(escapeHtmlAttribute("<&>")).toBe("&lt;&amp;&gt;");
-  });
-
-  it("escapes the ampersand first, so escapes are not double-encoded", () => {
-    expect(escapeHtmlAttribute('&"')).toBe("&amp;&quot;");
-  });
-
-  it("leaves an ordinary url untouched", () => {
-    expect(escapeHtmlAttribute("https://example.com/a?b=1")).toBe("https://example.com/a?b=1");
   });
 });
 
