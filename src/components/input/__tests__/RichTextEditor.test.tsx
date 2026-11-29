@@ -414,6 +414,64 @@ describe("view mode", () => {
   });
 });
 
+describe("toolbar", () => {
+  const pressed = (name: string) => screen.getByRole("button", { name }).getAttribute("aria-pressed");
+  const selectionMoved = () =>
+    act(() => {
+      document.dispatchEvent(new Event("selectionchange"));
+    });
+
+  it("is a named group whose buttons have names, not symbols", () => {
+    // Its buttons were read out as "B", "⇤" and "❝".
+    render(<RichTextEditor value="" onChange={jest.fn()} alwaysEditable />);
+    const toolbar = screen.getByRole("group", { name: "Formatting" });
+
+    for (const name of [
+      "Bold",
+      "Italic",
+      "Underline",
+      "Link",
+      "Bullet list",
+      "Numbered list",
+      "Checklist",
+      "Outdent",
+      "Indent",
+      "Quote",
+      "Inline code",
+      "Heading 1",
+      "Heading 2",
+      "Heading 3",
+    ]) {
+      expect(within(toolbar).getByRole("button", { name })).toBeTruthy();
+    }
+  });
+
+  it("shows pressed what applies where the caret is", () => {
+    render(<RichTextEditor value="<ul><li><b>bold item</b></li></ul><h2>Title</h2>" onChange={jest.fn()} alwaysEditable />);
+
+    caretAt(2);
+    selectionMoved();
+    expect(pressed("Bold")).toBe("true");
+    expect(pressed("Bullet list")).toBe("true");
+    expect(pressed("Numbered list")).toBe("false");
+    expect(pressed("Heading 2")).toBe("false");
+
+    const title = editor().querySelector("h2")!.firstChild!;
+    window.getSelection()!.setBaseAndExtent(title, 1, title, 1);
+    selectionMoved();
+    expect(pressed("Heading 2")).toBe("true");
+    expect(pressed("Bold")).toBe("false");
+    expect(pressed("Bullet list")).toBe("false");
+  });
+
+  it("presses nothing for an action rather than a state", () => {
+    render(<RichTextEditor value="" onChange={jest.fn()} alwaysEditable />);
+
+    expect(pressed("Indent")).toBeNull();
+    expect(pressed("Outdent")).toBeNull();
+  });
+});
+
 describe("click-to-edit fields", () => {
   const display = () => screen.getByRole("textbox", { name: "Context" });
 

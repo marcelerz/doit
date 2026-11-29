@@ -14,6 +14,7 @@ import { applyMarkdownTrigger, setBlockType, type BlockType } from "@/utils/rich
 import { tidyAfterNativeEdit } from "@/utils/richText/normalize";
 import { cleanAfterDrop, cleanPastedHtml, insertPastedHtml, insertPastedText } from "@/utils/richText/paste";
 import { linkAt, linkInRange, openLink, removeLink, setLink } from "@/utils/richText/links";
+import { getFormatState, type FormatState } from "@/utils/richText/formatState";
 import { EditorHistory, changeKindOf, type ChangeKind, type HistoryState } from "@/utils/richText/history";
 import {
   codeEndingAtCaret,
@@ -38,6 +39,26 @@ import { LinkIcon } from "@/components/shared/Icons";
 
 /** Shared empty default, so the display memo is not defeated by a fresh []. */
 const NO_LINK_PATTERNS: LinkPattern[] = [];
+
+const NO_FORMAT: FormatState = {
+  bold: false,
+  italic: false,
+  underline: false,
+  link: false,
+  code: false,
+  list: null,
+  heading: null,
+  quote: false,
+};
+
+const sameFormat = (a: FormatState, b: FormatState) =>
+  (Object.keys(a) as Array<keyof FormatState>).every((key) => a[key] === b[key]);
+
+/** A toolbar button's classes; a pressed one is shaded, so it shows what applies at the caret. */
+const toolButton = (extra: string, pressed = false) =>
+  `p-1.5 text-xs ${extra} text-zinc-700 dark:text-zinc-200 rounded transition-colors ${
+    pressed ? "bg-zinc-300 dark:bg-zinc-500" : "hover:bg-zinc-200 dark:hover:bg-zinc-600"
+  }`;
 
 interface RichTextEditorProps {
   value?: string;
@@ -74,6 +95,8 @@ export default function RichTextEditor({
   const [linkError, setLinkError] = useState<string | null>(null);
   /** Whether the link field opened on an existing link, which it can then remove. */
   const [editingLink, setEditingLink] = useState(false);
+  /** The formatting at the caret, which the toolbar shows pressed. */
+  const [format, setFormat] = useState<FormatState>(NO_FORMAT);
   const [isEditing, setIsEditing] = useState(alwaysEditable);
   const editorRef = useRef<HTMLDivElement | null>(null);
   const displayRef = useRef<HTMLDivElement>(null);
@@ -259,6 +282,10 @@ export default function RichTextEditor({
       const editor = editorRef.current;
       const range = editor ? getRangeIn(editor) : null;
       if (range) lastRangeRef.current = range.cloneRange();
+      // Only while the selection is here: in the link field, the toolbar
+      // keeps showing the formatting it was opened on.
+      const current = editor ? getFormatState(editor) : null;
+      if (current) setFormat((previous) => (sameFormat(previous, current) ? previous : current));
       // The inline code states hold only while the caret stays put.
       if (editor && codeExitRef.current && !isCaretAtCodeEnd(editor, codeExitRef.current)) codeExitRef.current = null;
       if (editor && codeArmRef.current !== null) {
@@ -567,6 +594,8 @@ export default function RichTextEditor({
           {/* Formatting Toolbar */}
           <div
             className="rich-text-toolbar flex flex-wrap items-center gap-0.5 px-1.5 py-1 bg-zinc-100 dark:bg-zinc-700 border-b border-zinc-300 dark:border-zinc-600"
+            role="group"
+            aria-label="Formatting"
             onMouseDown={(e) => {
               // Buttons keep focus in the editor; the link field has to take it.
               if (!(e.target instanceof HTMLInputElement)) e.preventDefault();
@@ -579,29 +608,37 @@ export default function RichTextEditor({
             {/* Text formatting */}
             <button
               onClick={() => applyFormatting("bold")}
-              className="p-1.5 text-xs font-bold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-600 rounded transition-colors"
+              className={toolButton("font-bold", format.bold)}
               title="Bold (⌘B)"
+              aria-label="Bold"
+              aria-pressed={format.bold}
             >
               B
             </button>
             <button
               onClick={() => applyFormatting("italic")}
-              className="p-1.5 text-xs italic text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-600 rounded transition-colors"
+              className={toolButton("italic", format.italic)}
               title="Italic (⌘I)"
+              aria-label="Italic"
+              aria-pressed={format.italic}
             >
               I
             </button>
             <button
               onClick={() => applyFormatting("underline")}
-              className="p-1.5 text-xs underline text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-600 rounded transition-colors"
+              className={toolButton("underline", format.underline)}
               title="Underline (⌘U)"
+              aria-label="Underline"
+              aria-pressed={format.underline}
             >
               U
             </button>
             <button
               onClick={openLinkField}
-              className="p-1.5 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-600 rounded transition-colors"
+              className={toolButton("", format.link)}
               title="Link (⌘K)"
+              aria-label="Link"
+              aria-pressed={format.link}
             >
               <LinkIcon className="w-3.5 h-3.5" />
             </button>
@@ -612,8 +649,10 @@ export default function RichTextEditor({
             {/* Lists */}
             <button
               onClick={() => insertBlockElement("bullet")}
-              className="p-1.5 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-600 rounded transition-colors"
+              className={toolButton("", format.list === "bullet")}
               title="Bullet List (type - )"
+              aria-label="Bullet list"
+              aria-pressed={format.list === "bullet"}
             >
               <svg className="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 16 16">
                 <circle cx="2" cy="3" r="1.5" />
@@ -626,15 +665,19 @@ export default function RichTextEditor({
             </button>
             <button
               onClick={() => insertBlockElement("ordered")}
-              className="p-1.5 text-xs text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-600 rounded transition-colors"
+              className={toolButton("", format.list === "ordered")}
               title="Numbered List (type 1. )"
+              aria-label="Numbered list"
+              aria-pressed={format.list === "ordered"}
             >
               1.
             </button>
             <button
               onClick={() => insertBlockElement("checklist")}
-              className="p-1.5 text-xs text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-600 rounded transition-colors"
+              className={toolButton("", format.list === "checklist")}
               title="Checkbox (type [] )"
+              aria-label="Checklist"
+              aria-pressed={format.list === "checklist"}
             >
               ☑
             </button>
@@ -645,15 +688,17 @@ export default function RichTextEditor({
             {/* Indent/Outdent */}
             <button
               onClick={() => handleToolbarIndent(false)}
-              className="p-1.5 text-xs text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-600 rounded transition-colors"
+              className={toolButton("")}
               title="Outdent (Shift+Tab)"
+              aria-label="Outdent"
             >
               ⇤
             </button>
             <button
               onClick={() => handleToolbarIndent(true)}
-              className="p-1.5 text-xs text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-600 rounded transition-colors"
+              className={toolButton("")}
               title="Indent (Tab)"
+              aria-label="Indent"
             >
               ⇥
             </button>
@@ -664,15 +709,19 @@ export default function RichTextEditor({
             {/* Block elements */}
             <button
               onClick={() => insertBlockElement("quote")}
-              className="p-1.5 text-xs text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-600 rounded transition-colors"
+              className={toolButton("", format.quote)}
               title="Blockquote (type > )"
+              aria-label="Quote"
+              aria-pressed={format.quote}
             >
               ❝
             </button>
             <button
               onClick={insertInlineCode}
-              className="p-1.5 text-xs font-mono text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-600 rounded transition-colors"
+              className={toolButton("font-mono", format.code)}
               title="Inline Code (type `text`)"
+              aria-label="Inline code"
+              aria-pressed={format.code}
             >
               &lt;/&gt;
             </button>
@@ -683,22 +732,28 @@ export default function RichTextEditor({
             {/* Headers */}
             <button
               onClick={() => insertBlockElement("h1")}
-              className="p-1.5 text-xs font-bold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-600 rounded transition-colors"
+              className={toolButton("font-bold", format.heading === 1)}
               title="Heading 1 (type # )"
+              aria-label="Heading 1"
+              aria-pressed={format.heading === 1}
             >
               H1
             </button>
             <button
               onClick={() => insertBlockElement("h2")}
-              className="p-1.5 text-xs font-bold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-600 rounded transition-colors"
+              className={toolButton("font-bold", format.heading === 2)}
               title="Heading 2 (type ## )"
+              aria-label="Heading 2"
+              aria-pressed={format.heading === 2}
             >
               H2
             </button>
             <button
               onClick={() => insertBlockElement("h3")}
-              className="p-1.5 text-xs font-semibold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-600 rounded transition-colors"
+              className={toolButton("font-semibold", format.heading === 3)}
               title="Heading 3 (type ### )"
+              aria-label="Heading 3"
+              aria-pressed={format.heading === 3}
             >
               H3
             </button>
@@ -736,6 +791,7 @@ export default function RichTextEditor({
                   onClick={applyLink}
                   className="p-1.5 text-xs text-white bg-blue-600 hover:bg-blue-700 rounded transition-colors"
                   title="Apply Link"
+                  aria-label="Apply link"
                 >
                   ✓
                 </button>
@@ -751,6 +807,7 @@ export default function RichTextEditor({
                   onClick={cancelLinkField}
                   className="p-1.5 text-xs text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300 rounded transition-colors"
                   title="Cancel"
+                  aria-label="Cancel link"
                 >
                   ✕
                 </button>

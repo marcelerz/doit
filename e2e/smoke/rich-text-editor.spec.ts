@@ -262,4 +262,20 @@ test.describe("Rich Text Editor", () => {
       await expect(page.getByText("Durable comment").first()).toBeVisible();
     });
   });
+
+  test.describe("Posted rich text", () => {
+    test("a posted comment's list keeps its bullets", async ({ page, todoApp }) => {
+      // Comments, activity, reviews and sprint goals rendered without the
+      // editor's content styles, and the page's reset took the bullets away.
+      await openTaskDetails(page, todoApp, "RTE posted list");
+      await clearEditor(page);
+      await page.keyboard.type("- bulleted item", { delay: 20 });
+      await page.keyboard.press("Enter");
+      await expect(editorIn(page)).toHaveText("");
+
+      const posted = page.getByText("bulleted item", { exact: true }).first();
+      await expect(posted).toBeVisible();
+      expect(await posted.evaluate((item) => getComputedStyle(item.closest("ul")!).listStyleType)).toBe("disc");
+    });
+  });
 });

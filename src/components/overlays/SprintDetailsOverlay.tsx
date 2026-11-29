@@ -390,7 +390,7 @@ export function SprintDetailsOverlay({
                   />
                 ) : (
                   <div
-                    className="px-3 py-2 text-sm rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 [&_a]:text-blue-600 dark:[&_a]:text-blue-400 [&_a]:underline [&_a]:cursor-pointer"
+                    className="rich-text-content px-3 py-2 text-sm rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 [&_a]:text-blue-600 dark:[&_a]:text-blue-400 [&_a]:underline [&_a]:cursor-pointer"
                     dangerouslySetInnerHTML={{
                       // SECURITY: sanitize on render - imported/restored sprints never pass through RichTextEditor
                       __html: processLinkPatternsInHtml(

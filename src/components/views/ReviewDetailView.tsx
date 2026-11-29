@@ -152,7 +152,7 @@ export function ReviewDetailView({
             Summary
           </h2>
           <div
-            className="text-zinc-600 dark:text-zinc-400 prose prose-sm dark:prose-invert max-w-none [&_a]:text-blue-600 dark:[&_a]:text-blue-400 [&_a]:underline"
+            className="rich-text-content text-zinc-600 dark:text-zinc-400 prose prose-sm dark:prose-invert max-w-none [&_a]:text-blue-600 dark:[&_a]:text-blue-400 [&_a]:underline"
             dangerouslySetInnerHTML={{ __html: sanitizeHtml(review.summary) }}
           />
         </div>
@@ -225,7 +225,7 @@ export function ReviewDetailView({
                 {!entry.collapsed && entry.content && (
                   <div className="px-3 pb-3 pt-0 border-t border-zinc-200 dark:border-zinc-800">
                     <div
-                      className="ml-8 mt-2 text-sm text-zinc-600 dark:text-zinc-400 prose prose-sm dark:prose-invert max-w-none [&_a]:text-blue-600 dark:[&_a]:text-blue-400 [&_a]:underline"
+                      className="rich-text-content ml-8 mt-2 text-sm text-zinc-600 dark:text-zinc-400 prose prose-sm dark:prose-invert max-w-none [&_a]:text-blue-600 dark:[&_a]:text-blue-400 [&_a]:underline"
                       dangerouslySetInnerHTML={{ __html: sanitizeHtml(entry.content) }}
                     />
                   </div>

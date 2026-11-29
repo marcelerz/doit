@@ -161,7 +161,7 @@ export function Comments({
                   <>
                     <div className="flex justify-between items-start gap-2 mb-2">
                       <div
-                        className="text-sm text-zinc-700 dark:text-zinc-300 flex-1 [&_a]:text-blue-600 dark:[&_a]:text-blue-400 [&_a]:underline [&_a]:cursor-pointer"
+                        className="rich-text-content text-sm text-zinc-700 dark:text-zinc-300 flex-1 [&_a]:text-blue-600 dark:[&_a]:text-blue-400 [&_a]:underline [&_a]:cursor-pointer"
                         dangerouslySetInnerHTML={{
                           __html: processLinkPatternsInHtml(sanitizeHtml(latestEntry.content), linkPatterns),
                         }}
@@ -208,7 +208,7 @@ export function Comments({
                           .map((entry, idx) => (
                             <div key={idx} className="text-xs">
                               <div
-                                className="text-zinc-600 dark:text-zinc-400 [&_a]:text-blue-600 dark:[&_a]:text-blue-400 [&_a]:underline [&_a]:cursor-pointer"
+                                className="rich-text-content text-zinc-600 dark:text-zinc-400 [&_a]:text-blue-600 dark:[&_a]:text-blue-400 [&_a]:underline [&_a]:cursor-pointer"
                                 dangerouslySetInnerHTML={{
                                   __html: processLinkPatternsInHtml(sanitizeHtml(entry.content), linkPatterns),
                                 }}

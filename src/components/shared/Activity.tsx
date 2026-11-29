@@ -320,7 +320,7 @@ export function Activity({
                           // already sanitized, but imported and restored data never passes through it,
                           // and processLinkPatternsInHtml expects pre-sanitized input.
                           <div
-                            className="mt-1 text-xs text-zinc-600 dark:text-zinc-400 bg-zinc-100 dark:bg-zinc-800 p-2 rounded [&_a]:text-blue-600 dark:[&_a]:text-blue-400 [&_a]:underline [&_a]:cursor-pointer"
+                            className="rich-text-content mt-1 text-xs text-zinc-600 dark:text-zinc-400 bg-zinc-100 dark:bg-zinc-800 p-2 rounded [&_a]:text-blue-600 dark:[&_a]:text-blue-400 [&_a]:underline [&_a]:cursor-pointer"
                             dangerouslySetInnerHTML={{
                               __html: processLinkPatternsInHtml(sanitizeHtml(entry.content), linkPatterns),
                             }}

@@ -74,6 +74,13 @@ describe("the timeline", () => {
     expect(shown(["oldest", "middle", "newest"])).toEqual(["newest", "middle", "oldest"]);
   });
 
+  it("shows a comment's list with the editor's content styles, so it keeps its bullets", () => {
+    // Posted comments showed lists with no bullets and no indent.
+    render(<Activity activities={[]} comments={[comment("c1", ["<ul><li>an item</li></ul>", at(15, 8)])]} />);
+
+    expect(screen.getByText("an item").closest(".rich-text-content")).not.toBeNull();
+  });
+
   it("places comments among the entries by time", () => {
     render(
       <Activity
