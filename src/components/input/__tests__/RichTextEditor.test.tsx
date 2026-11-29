@@ -414,6 +414,54 @@ describe("view mode", () => {
   });
 });
 
+describe("opening links", () => {
+  let open: jest.SpyInstance;
+
+  beforeEach(() => {
+    open = jest.spyOn(window, "open").mockImplementation(() => null);
+  });
+
+  afterEach(() => {
+    open.mockRestore();
+  });
+
+  it("opens a link clicked in view mode in a new tab, without starting to edit", () => {
+    render(<RichTextEditor value='<div><a href="https://example.com/"><b>bold link</b></a></div>' onChange={jest.fn()} />);
+
+    // On the bold text inside the link, which a check of the target alone missed.
+    fireEvent.click(screen.getByText("bold link"));
+
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(open).toHaveBeenCalledWith("https://example.com/", "_blank", "noopener,noreferrer");
+    expect(screen.queryByTestId("rich-text-editor")).toBeNull();
+  });
+
+  it("neither opens nor starts editing for a link without an address it may open", () => {
+    render(<RichTextEditor value='<div><a href="javascript:alert(1)">bad</a> <a>none</a></div>' onChange={jest.fn()} />);
+
+    fireEvent.click(screen.getByText("bad"));
+    fireEvent.click(screen.getByText("none"));
+
+    expect(open).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("rich-text-editor")).toBeNull();
+  });
+
+  it("puts the caret in a link clicked while editing, and opens it on Cmd- or Ctrl-click", () => {
+    render(<RichTextEditor value='<div><a href="https://example.com/">edit me</a></div>' onChange={jest.fn()} alwaysEditable />);
+    const link = editor().querySelector("a")!;
+
+    // Not prevented: the browser places the caret on mousedown.
+    expect(fireEvent.mouseDown(link)).toBe(true);
+    fireEvent.click(link);
+    expect(open).not.toHaveBeenCalled();
+
+    fireEvent.click(link, { metaKey: true });
+    fireEvent.click(link, { ctrlKey: true });
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(open).toHaveBeenCalledWith("https://example.com/", "_blank", "noopener,noreferrer");
+  });
+});
+
 /**
  * execCommand does not exist in jsdom, so these assert the call rather than its
  * effect. That is the point of them: the rule is which command is issued and

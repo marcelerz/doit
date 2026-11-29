@@ -65,6 +65,26 @@ test.describe("Rich text: inline", () => {
     });
   });
 
+  test.describe("links", () => {
+    test("a click on a link while editing puts the caret in it; Cmd- or Ctrl-click opens it", async ({ page, todoApp }) => {
+      await page.context().route("https://example.com/**", (route) => route.fulfill({ body: "opened" }));
+      const body = await openNoteBody(page, todoApp);
+      await setEditorMarkup(body, '<div>see <a href="https://example.com/" target="_blank" rel="noopener noreferrer">the docs</a></div>');
+      const popups: string[] = [];
+      page.on("popup", (popup) => popups.push(popup.url()));
+
+      await body.locator("a").click();
+      await page.keyboard.type("X");
+
+      await expect(body.locator("a")).toContainText("X");
+      expect(popups).toEqual([]);
+
+      const popup = page.waitForEvent("popup");
+      await body.locator("a").click({ modifiers: ["ControlOrMeta"] });
+      expect((await popup).url()).toBe("https://example.com/");
+    });
+  });
+
   test.describe("paste", () => {
     test.beforeEach(({ browserName }) => {
       test.fixme(browserName === "firefox", "Firefox drops the data of a script-made paste event");

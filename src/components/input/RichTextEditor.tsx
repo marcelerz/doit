@@ -11,6 +11,7 @@ import {
 import { applyMarkdownTrigger, setBlockType, type BlockType } from "@/utils/richText/blocks";
 import { tidyAfterNativeEdit } from "@/utils/richText/normalize";
 import { cleanAfterDrop, cleanPastedHtml, insertPastedHtml, insertPastedText } from "@/utils/richText/paste";
+import { linkAt, openLink } from "@/utils/richText/links";
 import { EditorHistory, changeKindOf, type ChangeKind, type HistoryState } from "@/utils/richText/history";
 import {
   codeEndingAtCaret,
@@ -536,10 +537,11 @@ export default function RichTextEditor({
               return;
             }
 
-            // If clicking a link, open it
-            if (e.target instanceof HTMLAnchorElement) {
+            // A click on a link opens it, and never starts editing.
+            const link = displayRef.current ? linkAt(e.target, displayRef.current) : null;
+            if (link) {
               e.preventDefault();
-              window.open(e.target.href, "_blank");
+              openLink(link);
               return;
             }
 
@@ -774,14 +776,6 @@ export default function RichTextEditor({
                 });
                 return;
               }
-
-              // Handle link clicks in edit mode
-              if (e.target instanceof HTMLAnchorElement) {
-                e.preventDefault();
-                e.stopPropagation();
-                window.open(e.target.href, "_blank");
-                return;
-              }
             }}
             onClick={(e) => {
               // Prevent native checkbox toggle on click (we handle it in onMouseDown)
@@ -790,10 +784,13 @@ export default function RichTextEditor({
                 e.stopPropagation();
                 return;
               }
-              // Prevent link navigation on click (we handle it in onMouseDown)
-              if (e.target instanceof HTMLAnchorElement) {
+              // While editing, a click on a link puts the caret in it, so its
+              // text can be edited; Cmd- or Ctrl-click opens it.
+              const link = editorRef.current ? linkAt(e.target, editorRef.current) : null;
+              if (link) {
                 e.preventDefault();
                 e.stopPropagation();
+                if (e.metaKey || e.ctrlKey) openLink(link);
                 return;
               }
             }}
