@@ -25,7 +25,7 @@ Each line: unit, name, kind, priority, behaviour tag, effort, workstream, the it
 - [ ] **U0580** Align search fields across models through one matchesText helper · bugfix · medium · `needs-decision` · M · [search](../workstreams/search.md#u0580) · INC-54, STRUCT-74, BUG-164, INC-58, PART-42 · **question**
 - [ ] **U0694** Record only newly added selections into selection history on save · bugfix · medium · `bugfix` · S · [search](../workstreams/search.md#u0694) · BUG-111
 - [ ] **U0797** Security unit, held back until fixed · bugfix · medium · `bugfix` · S · rich-text-html · BUG-157, SEC-32
-- [ ] **U0805** Respect caret position and selection in list and heading key handlers · bugfix · medium · `bugfix` · M · [rich-text-html](../workstreams/rich-text-html.md#u0805) · BUG-152
+- [x] **U0805** Respect caret position and selection in list and heading key handlers · bugfix · medium · `bugfix` · M · [rich-text-html](../workstreams/rich-text-html.md#u0805) · BUG-152 · done ahead of the batch, with the [rich-text editing change](../workstreams/rich-text-html.md#rich-text-editing-change)
 - [ ] **U0293** Render Kanban Edit State and Edit View in Modal, requiring names · bugfix · medium · `bugfix` · S · [overlays-dialogs](../workstreams/overlays-dialogs.md#u0293) · UX-44
 - [ ] **U0388** Stop Escape in Batch Edit from also clearing the list selection · bugfix · medium · `bugfix` · S · [overlays-dialogs](../workstreams/overlays-dialogs.md#u0388) · BUG-98
 - [ ] **U0340** Fix broken tutorial step selectors in Gantt and Notes, add anchor test · bugfix · medium · `bugfix` · S · [keyboard-help](../workstreams/keyboard-help.md#u0340) · MSG-63, UX-100, DEAD-74, DOC-21, STRUCT-58

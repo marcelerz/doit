@@ -2,7 +2,8 @@
 
 A read-only sweep of the whole codebase across twelve review items, consolidated into one backlog
 and one phased roadmap. This folder is working material: it shrinks as batches land and is removed
-with the last one. Batch 1 has landed; nothing else has been started.
+with the last one. Batch 1 has landed, and a few units of later batches have been done ahead of
+their batch and are ticked in its checklist; no other batch has been started.
 
 **Constraint on every change made from this backlog:** business logic does not change unless a
 feature is being fixed, completed or extended, and no existing feature is removed.

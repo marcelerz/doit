@@ -23,7 +23,7 @@ Each line: unit, name, kind, priority, behaviour tag, effort, workstream, the it
 - [ ] **U0523** Keep recurring patterns parseable when the text includes a time range · bugfix · high · `bugfix` · M · [recurrence](../workstreams/recurrence.md#u0523) · BUG-35
 - [ ] **U0553** Clamp month and year arithmetic for recurrences and relative dates · bugfix · high · `bugfix` · S · [recurrence](../workstreams/recurrence.md#u0553) · BUG-37
 - [ ] **U0555** Use this month's nth-weekday occurrence when it is still ahead · bugfix · high · `bugfix` · S · [recurrence](../workstreams/recurrence.md#u0555) · BUG-38
-- [ ] **U0504** Respect IME composition in SmartInput and RichTextEditor · bugfix · high · `bugfix` · M · [smart-input](../workstreams/smart-input.md#u0504) · SUP-12
+- [ ] **U0504** Respect IME composition in SmartInput and RichTextEditor · bugfix · high · `bugfix` · M · [smart-input](../workstreams/smart-input.md#u0504) · SUP-12 · half done with the [rich-text editing change](../workstreams/rich-text-html.md#rich-text-editing-change): the rich-text editor ignores keys while an input method is composing; SmartInput's half remains
 - [ ] **U0505** Open SmartInput autocomplete only at word starts and insert at caret · bugfix · high · `bugfix` · M · [smart-input](../workstreams/smart-input.md#u0505) · UX-03, BUG-46, BUG-154
 - [ ] **U0506** Keep typed case when SmartInput 'Add new' creates people, projects, priorities · bugfix · high · `bugfix` · S · [smart-input](../workstreams/smart-input.md#u0506) · MSG-06, DUP-21, BUG-47
 - [ ] **U0517** Let dates and recurrences win over overlapping duration matches · bugfix · high · `bugfix` · M · [smart-input](../workstreams/smart-input.md#u0517) · DOC-05, BUG-33

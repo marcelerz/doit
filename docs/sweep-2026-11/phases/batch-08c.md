@@ -18,7 +18,7 @@ Each line: unit, name, kind, priority, behaviour tag, effort, workstream, the it
 - [ ] **U0208** Give Save view its own icon and a neutral button style · ux · medium · `none` · S · [view-state](../workstreams/view-state.md#u0208) · UX-86
 - [ ] **U0204** Use SearchInput for every view's search field with real labels · ux · medium · `none` · M · [search](../workstreams/search.md#u0204) · UX-88
 - [ ] **U0465** Add a visible header search button for the command palette · ux · medium · `feature-extension` · S · [search](../workstreams/search.md#u0465) · UX-93
-- [ ] **U0789** Make the rich-text Link action work without selection and allow editing · ux · medium · `feature-extension` · M · [rich-text-html](../workstreams/rich-text-html.md#u0789) · UX-52, MSG-84
+- [x] **U0789** Make the rich-text Link action work without selection and allow editing · ux · medium · `feature-extension` · M · [rich-text-html](../workstreams/rich-text-html.md#u0789) · UX-52, MSG-84 · done ahead of the batch, with the [rich-text editing change](../workstreams/rich-text-html.md#rich-text-editing-change)
 - [ ] **U0201** Extend IconButton and migrate the hand-rolled item action buttons · dedup · medium · `none` · M · [visual-system](../workstreams/visual-system.md#u0201) · DUP-55
 - [ ] **U0475** Rebalance header create buttons and keep labels visible on mobile · ux · medium · `needs-decision` · S · [visual-system](../workstreams/visual-system.md#u0475) · UX-85 · **question**
 - [ ] **U0476** Introduce a shared Button primitive and adopt it across the app · dedup · medium · `none` · L · [visual-system](../workstreams/visual-system.md#u0476) · UX-91

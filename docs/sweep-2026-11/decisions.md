@@ -26,6 +26,36 @@ Raised by the batch, and answered on 23 November 2026. The follow-up change that
 - [x] Batch 1 was merged into `main` directly at the owner's request. Does the rule "a batch lands through a pull request, where CI runs" ([README](README.md#rules-that-hold-in-every-batch)) stay?
   - **Answer:** it stays. Whether and how a pull request is merged is the owner's call.
 
+### <a id="rich-text-editing-change"></a>Rich-text editing change, 29 November 2026 — not a batch
+
+Asked while planning the change that the owner requested ("test out common ways of entering,
+editing content … formatting … fix all the issues you find"), and answered the same day. What the
+change did is in [workstreams/rich-text-html.md](workstreams/rich-text-html.md#rich-text-editing-change).
+
+- [x] Two held-back security units of batch 4 touch the same code: U0791 (opening links) and U0794
+  (dropped HTML). Fix them now, or leave them for batch 4?
+  - **Answer:** fix both now. Done; their text is in [phases/batch-04.md](phases/batch-04.md#security-units-fixed-ahead-of-this-batch).
+- [x] U0792 (toolbar semantics) is batch 8B. Add the button names and pressed states now?
+  - **Answer:** yes, names and active states now. Arrow-key movement and touch sizes stay in 8B.
+- [x] U0790 (click-to-edit fields cannot be reached by keyboard) is batch 8B, rated high. Fix it now?
+  - **Answer:** yes, now.
+- [x] What should Enter on an empty list item do?
+  - **Answer:** leave the list, wherever the item is: the item becomes a paragraph in its place, and
+    a nested empty item moves out one level first.
+
+Settled while implementing, without a question:
+
+- Typing `# ` (or any shortcut) in front of existing text keeps putting the caret after that text.
+  An earlier fix chose this and three tests pin it.
+- Shift+Enter inserts a line break in a note; in a box that posts on Enter, it does what Enter does
+  in a note.
+- A space typed straight after inline code is stored as a non-breaking space, so it stays outside
+  the code span and visible.
+- The shown content of a click-to-edit field is a `textbox` named after the field; the toolbar is a
+  `group` named Formatting, since `toolbar` promises arrow-key movement, which is batch 8B's.
+- The editor keeps its own undo history, so the browser's Edit menu Undo may be greyed out after a
+  change only the editor made.
+
 ### Batch 2A — Data safety: storage load/save, backend switch, migrations
 
 - [ ] **[U0089](workstreams/storage-core.md#u0089)** (storage-core, high) Request persistent storage on every startup, or only after a meaningful action such as adding the first task? — *Stop storage initialization from awaiting navigator.storage.persist()*

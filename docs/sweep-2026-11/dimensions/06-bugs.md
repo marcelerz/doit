@@ -244,7 +244,7 @@ In good shape, leave alone: the rename cascade architecture (renameReferences/ca
 - [BUG-228](../workstreams/visual-system.md#bug-228) · low · `bugfix` · S — InfoTooltip's edge clamping assumes a left-anchored box · U0666, batch 8C
 - [BUG-229](../workstreams/storage-core.md#bug-229) · low · `bugfix` · S — The Storage tab under-reports usage and shows NaN% before the quota loads · U0093, batch 2A
 - [BUG-230](../workstreams/settings.md#bug-230) · low · `bugfix` · S — Deleting a category before projects finish loading leaves dangling category ids · U0275, batch 11
-- BUG-231 · low · `bugfix` · S — held back with security unit U0791 · batch 4
+- [BUG-231](../phases/batch-04.md#bug-231) · low · `bugfix` · S — Rich-text links open without noopener, and formatted link text enters edit mode instead of opening · U0791, batch 4, done ahead of it
 
 ## Commit groupings suggested by the reviewer
 

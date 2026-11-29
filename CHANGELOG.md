@@ -1,5 +1,81 @@
 # Changelog
 
+## 0.1.269 - 29 November 2026 - Rich-text editing: entering, editing and formatting
+
+Typing, editing and formatting in the rich-text editor -- note bodies, task Context, comments and
+the other click-to-edit fields -- went wrong at almost every step. The defects were found by
+driving the editor in Chromium, WebKit and Firefox, and every fix starts from a test that failed.
+They, and the backlog units this finishes, are listed in
+[`docs/sweep-2026-11/workstreams/rich-text-html.md`](docs/sweep-2026-11/workstreams/rich-text-html.md#rich-text-editing-change).
+
+### Fixed
+
+- **Toolbar**: acts on its own editor only. It acted on the selection wherever it was on the page:
+  in another editor, or on the app's own heading.
+- **Block buttons and shortcuts** (`#`, `-`, `1.`, `>`, `[]`) convert every line the caret or
+  selection touches and keep the formatting in it; applied again they toggle off, a list button
+  switches the list kind in place, and nothing nests a list inside an item. `2. ` starts at 2.
+- **Enter** splits items, headings and quote lines at the caret, and at the start of a line adds an
+  empty line above. On an empty item it leaves the list, a nested item moving out one level first;
+  on an empty quote line it leaves the quote. A selection is deleted first. Shift+Enter is a line
+  break in a note, and in a comment box it does what Enter does in a note. Enter and Space do
+  nothing to the editor while an input method is composing.
+- **Backspace and Delete**: at the start of an item, the item becomes a paragraph where it is (a
+  nested one moves out a level) instead of its text jumping above the list. Select-all and delete
+  empties the editor. The styled spans browsers leave when blocks join are removed, and checklist
+  items keep their checkbox.
+- **Tab** keeps the caret where it is and indents every selected item; outdenting keeps the
+  following items in order.
+- **Inline code**: what is typed after a closing backtick, after Code on a selection, or after → at
+  the end of a span goes outside the span. Fast typing converts. Code with nothing selected starts
+  a span with what is typed next; Code inside code takes the span away.
+- **Undo and redo** -- Cmd/Ctrl+Z, Cmd/Ctrl+Shift+Z, Ctrl+Y, and the Edit menu -- undo every change
+  one step at a time, the editor's own changes included; typing within a second is one step.
+- **Paste** keeps bold, italic, underline, links, lists, headings and checklists, and drops foreign
+  fonts, sizes, colours and classes. Tables become lines; preformatted and plain text keep their
+  indentation. Pasted blocks split the line they land in instead of ending up inside a heading or
+  an item, and lines pasted into a list become items.
+- **Drop**: dropped content is cleaned the way pasted content is. Dragging text inside the editor
+  still moves it.
+- **Links** open in a new tab, only for web, email and phone addresses, and the page opened has no
+  handle on the app. A click on a link in a shown field opens it without starting to edit; while
+  editing, a click puts the caret in the link and Cmd- or Ctrl-click opens it.
+- **The link field**: Cmd+K opens it rather than the command palette. With only a caret the URL
+  goes in as a link; with the caret in a link it edits that link and offers Remove link. A URL that
+  cannot be linked says so. The field takes a click, and Escape closes just the field. Linking a
+  link replaces it, a link across lines is one link per line, and new links carry no inline colour.
+- **Click-to-edit fields** (Context, sprint goal, review summary): reached with Tab and opened with
+  Enter, Space or F2; a click puts the caret where it landed; editing ends when focus leaves the
+  field, its toolbar and link field included; a field emptied by deleting everything saves nothing
+  and shows its placeholder again.
+- Nested checklists render on their own row. Posted comments, activity entries, review summaries
+  and sprint goals show lists with bullets.
+- The note view's autosave no longer copies an older value back into the editor while typing.
+
+### Added
+
+- Toolbar button names, and pressed states for the formatting at the caret; the toolbar is a group
+  named Formatting.
+- A `label` prop on `RichTextEditor`: the field's accessible name.
+- Rich-text e2e specs, `e2e/smoke/rich-text-{blocks,inline,history,fields}.spec.ts`, which run in
+  Chromium, WebKit and Firefox, and unit suites for the editor's line model, block conversion,
+  undo history, paste, links and format state.
+
+### Changed
+
+- Coverage floor raised to 85.7 / 73.5 / 84.9 / 86.9 (statements / branches / functions / lines);
+  `RichTextEditor.tsx` to 90.5 / 81.5 / 84 / 94, and `src/components/input/` to
+  91.9 / 77.3 / 85.3 / 94.4.
+- `sanitizeUrl` trims the URL before looking for its scheme.
+
+### Known limits
+
+- Keyboards that report every key as 229, as Android ones do, skip the typed shortcuts.
+- Existing notes keep their old markup until an edit touches it.
+- Firefox drops the data of a paste event a script makes, so the e2e paste tests are skipped there.
+- The editor keeps its own undo history, so the browser's Edit menu Undo may be greyed out after a
+  change only the editor made.
+
 ## 0.1.250 - 24 November 2026 - Sweep batch 1 follow-ups: lint upgrade and the open answers
 
 Batch 1 left five questions for the owner; this applies the answers. Details are in

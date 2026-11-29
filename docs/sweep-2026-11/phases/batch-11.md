@@ -62,7 +62,7 @@ Each line: unit, name, kind, priority, behaviour tag, effort, workstream, the it
 - [ ] **U0256** Apply one quick-filter scope rule across List, Notes and Calendar · bugfix · low · `needs-decision` · S · [view-state](../workstreams/view-state.md#u0256) · INC-72 · **question**
 - [ ] **U0755** Keep every result kind in capped global search results · bugfix · low · `needs-decision` · S · [search](../workstreams/search.md#u0755) · BUG-194 · **question**
 - [ ] **U0120** Make saving an unchanged comment a no-op · bugfix · low · `bugfix` · S · [activity-comments](../workstreams/activity-comments.md#u0120) · LOG-59
-- [ ] **U0806** Keep following siblings in order when outdenting a list item · bugfix · low · `bugfix` · S · [rich-text-html](../workstreams/rich-text-html.md#u0806) · BUG-193
+- [x] **U0806** Keep following siblings in order when outdenting a list item · bugfix · low · `bugfix` · S · [rich-text-html](../workstreams/rich-text-html.md#u0806) · BUG-193 · done ahead of the batch, with the [rich-text editing change](../workstreams/rich-text-html.md#rich-text-editing-change)
 - [ ] **U0495** Give every view root and tab a derived test id · tests-tooling · low · `none` · S · [tests-ci-tooling](../workstreams/tests-ci-tooling.md#u0495) · STRUCT-101
 - [ ] **U0631** Replace e2e fixed sleeps with waiting assertions and drop local retries · tests-tooling · low · `none` · M · [tests-ci-tooling](../workstreams/tests-ci-tooling.md#u0631) · SUP-88
 - [ ] **U0636** Fail lint on warnings and lint the deploy scripts · tests-tooling · low · `none` · S · [tests-ci-tooling](../workstreams/tests-ci-tooling.md#u0636) · SUP-86

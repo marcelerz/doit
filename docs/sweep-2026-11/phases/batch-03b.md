@@ -44,7 +44,7 @@ Each line: unit, name, kind, priority, behaviour tag, effort, workstream, the it
 - [ ] **U0311** Treat work-hours days marked Disabled as non-working in every resolver · bugfix · high · `needs-decision` · M · [settings](../workstreams/settings.md#u0311) · PART-19, STRUCT-15 · **question**
 - [ ] **U0320** Consolidate work-hours schedule resolution into utils/workHours.ts · dedup · high · `none` · M · [settings](../workstreams/settings.md#u0320) · STRUCT-14 · moved from 7B
 - [ ] **U0259** Show sprint names, not raw ids, in List's Group by Sprint · bugfix · high · `bugfix` · S · [view-state](../workstreams/view-state.md#u0259) · MSG-09, BUG-69, INC-18
-- [ ] **U0804** Keep formatted text when markdown shortcuts convert a block · bugfix · high · `bugfix` · M · [rich-text-html](../workstreams/rich-text-html.md#u0804) · BUG-55
+- [x] **U0804** Keep formatted text when markdown shortcuts convert a block · bugfix · high · `bugfix` · M · [rich-text-html](../workstreams/rich-text-html.md#u0804) · BUG-55 · done ahead of the batch, with the [rich-text editing change](../workstreams/rich-text-html.md#rich-text-editing-change)
 
 ## Medium priority
 

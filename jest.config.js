@@ -74,10 +74,10 @@ module.exports = {
     // each of them is ratcheted individually rather than being able to hide a
     // regression behind gains elsewhere.
     global: {
-      statements: 83.9,
-      branches: 71,
-      functions: 83.8,
-      lines: 85.2,
+      statements: 85.7,
+      branches: 73.5,
+      functions: 84.9,
+      lines: 86.9,
     },
     // The adapter choice and both migrations: a mistake here loses data.
     "src/storage/storage.ts": {
@@ -145,10 +145,10 @@ module.exports = {
     // Below the rest because the parts that need a real caret, real layout or
     // execCommand cannot be reached from jsdom; those are covered in e2e.
     "src/components/input/RichTextEditor.tsx": {
-      statements: 77,
-      branches: 67,
-      functions: 64,
-      lines: 79,
+      statements: 90.5,
+      branches: 81.5,
+      functions: 84,
+      lines: 94,
     },
     // The tokeniser, autocomplete and caret handling behind every add and edit form.
     "src/components/input/SmartInput.tsx": {
@@ -200,10 +200,10 @@ module.exports = {
       lines: 16,
     },
     "src/components/input/": {
-      statements: 86,
-      branches: 70,
-      functions: 78,
-      lines: 87,
+      statements: 91.9,
+      branches: 77.3,
+      functions: 85.3,
+      lines: 94.4,
     },
     "src/types/": {
       statements: 95,

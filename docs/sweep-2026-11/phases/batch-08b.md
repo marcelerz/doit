@@ -6,7 +6,7 @@ Each line: unit, name, kind, priority, behaviour tag, effort, workstream, the it
 
 ## High priority
 
-- [ ] **U0790** Make RichTextEditor display mode keyboard-editable and name the editor · a11y · high · `bugfix` · S · [rich-text-html](../workstreams/rich-text-html.md#u0790) · UX-20
+- [x] **U0790** Make RichTextEditor display mode keyboard-editable and name the editor · a11y · high · `bugfix` · S · [rich-text-html](../workstreams/rich-text-html.md#u0790) · UX-20 · done ahead of the batch, with the [rich-text editing change](../workstreams/rich-text-html.md#rich-text-editing-change)
 - [ ] **U0027** Make import drop zone and Notes section rename keyboard-operable · a11y · high · `bugfix` · S · [accessibility](../workstreams/accessibility.md#u0027) · UX-21
 - [ ] **U0196** Make the completion checkbox a visible, labelled, keyboard-operable control · a11y · high · `bugfix` · M · [accessibility](../workstreams/accessibility.md#u0196) · UX-18
 - [ ] **U0197** Make every record row and editable title operable from the keyboard · a11y · high · `feature-extension` · L · [accessibility](../workstreams/accessibility.md#u0197) · PART-38, UX-19
@@ -40,5 +40,5 @@ Each line: unit, name, kind, priority, behaviour tag, effort, workstream, the it
 - [ ] **U0369** Make Statistics and Time Reports chart values visible and accessible · a11y · low · `feature-extension` · S · [stats-time-focus](../workstreams/stats-time-focus.md#u0369) · UX-104
 - [ ] **U0407** Announce focus timer phase changes and remaining time to screen readers · a11y · low · `none` · S · [stats-time-focus](../workstreams/stats-time-focus.md#u0407) · UX-99
 - [ ] **U0266** Fix settings page landmarks and the mobile drawer's dialog semantics · a11y · low · `none` · S · [settings](../workstreams/settings.md#u0266) · UX-101
-- [ ] **U0792** Give the RichTextEditor toolbar toolbar semantics, labels and active states · a11y · low · `none` · M · [rich-text-html](../workstreams/rich-text-html.md#u0792) · UX-119
+- [ ] **U0792** Give the RichTextEditor toolbar toolbar semantics, labels and active states · a11y · low · `none` · M · [rich-text-html](../workstreams/rich-text-html.md#u0792) · UX-119 · half done with the [rich-text editing change](../workstreams/rich-text-html.md#rich-text-editing-change): names, a group and pressed states; arrow-key movement and touch sizes remain
 - [ ] **U0438** Add a setting to turn off single-key shortcuts · a11y · low · `needs-decision` · M · [keyboard-help](../workstreams/keyboard-help.md#u0438) · UX-103 · **question**
