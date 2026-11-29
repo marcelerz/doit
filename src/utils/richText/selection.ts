@@ -7,12 +7,22 @@
  * tested without mounting an editor.
  */
 
+import { collectLines, type Line, type Point } from "./lines";
+
 export interface ValidatedSelection {
   selection: Selection;
   range: Range;
 }
 
-export function getValidatedSelection(): ValidatedSelection | null {
+/**
+ * The selection, if it is in the document and inside this editor.
+ *
+ * Every helper here acts on the selection, and the toolbar keeps focus where
+ * it was -- so without the editor check, a button acted on whatever was
+ * selected anywhere on the page: another editor's text, or the app's own
+ * heading, which React owns.
+ */
+export function getValidatedSelection(editor: HTMLElement): ValidatedSelection | null {
   const selection = window.getSelection();
   if (!selection || selection.rangeCount === 0) return null;
 
@@ -21,10 +31,18 @@ export function getValidatedSelection(): ValidatedSelection | null {
     if (!range.startContainer.isConnected || !range.endContainer.isConnected) {
       return null;
     }
+    if (!editor.contains(range.startContainer) || !editor.contains(range.endContainer)) {
+      return null;
+    }
     return { selection, range };
   } catch {
     return null;
   }
+}
+
+/** The selection's range if both of its ends are inside the editor, else null. */
+export function getRangeIn(editor: HTMLElement): Range | null {
+  return getValidatedSelection(editor)?.range ?? null;
 }
 
 export function isRangeValid(range: Range | null): boolean {
@@ -43,7 +61,7 @@ export function ensureEditable(element: HTMLElement): void {
 }
 
 export function getCurrentBlock(editor: HTMLDivElement): HTMLElement | null {
-  const validated = getValidatedSelection();
+  const validated = getValidatedSelection(editor);
   if (!validated) return null;
 
   let node: Node | null = validated.selection.anchorNode;
@@ -64,8 +82,8 @@ export function getCurrentBlock(editor: HTMLDivElement): HTMLElement | null {
 }
 
 /** Text on the current line up to the caret. */
-export function getLineTextBeforeCursor(): string {
-  const validated = getValidatedSelection();
+export function getLineTextBeforeCursor(editor: HTMLElement): string {
+  const validated = getValidatedSelection(editor);
   if (!validated) return "";
 
   const { range } = validated;
@@ -79,7 +97,7 @@ export function getLineTextBeforeCursor(): string {
 
 /** Whether the caret sits at the very start of its block. */
 export function isCursorAtBlockStart(editor: HTMLDivElement): boolean {
-  const validated = getValidatedSelection();
+  const validated = getValidatedSelection(editor);
   if (!validated) return false;
 
   const { range } = validated;
@@ -107,8 +125,11 @@ export function isCursorAtBlockStart(editor: HTMLDivElement): boolean {
 }
 
 /** Line text minus the markdown trigger the caret just completed. */
-export function getTextAfterTrigger(triggerLength: number): { remainingText: string; textNode: Text | null; block: HTMLElement | null } {
-  const validated = getValidatedSelection();
+export function getTextAfterTrigger(
+  editor: HTMLElement,
+  triggerLength: number,
+): { remainingText: string; textNode: Text | null; block: HTMLElement | null } {
+  const validated = getValidatedSelection(editor);
   if (!validated) {
     return { remainingText: "", textNode: null, block: null };
   }
@@ -149,66 +170,141 @@ function collapseTo(selection: Selection, node: Node, offset: number): void {
   selection.addRange(range);
 }
 
-/**
- * The caret as a character offset over the editor's text, or null if the caret
- * is not in this editor.
- *
- * A saved Range holds node references, so any mutation between saving and
- * restoring invalidates it -- which is why this editor carries isConnected
- * guards on every stored selection and a thirty-second staleness rule on the
- * link dialog. An offset survives the nodes being replaced wholesale, which is
- * exactly what happens when a new value arrives while the user is typing.
- *
- * Counted the same way the DOM counts it: text only. Element boundaries and
- * <br> contribute nothing, so a caret at the start of the second paragraph and
- * one at the end of the first share an offset. Both restore to a position on
- * the same character, which is what matters for keeping the user's place.
- */
-export function getCaretOffset(editor: HTMLElement): number | null {
-  const validated = getValidatedSelection();
-  if (!validated) return null;
+export interface SelectionOffsets {
+  start: number;
+  end: number;
+  /** The focus is before the anchor: the user selected leftwards. */
+  backward: boolean;
+}
 
-  const { range } = validated;
-  if (!editor.contains(range.startContainer)) return null;
+/** -1, 0 or 1 as point a is before, at or after point b. */
+function comparePoints(a: Point, b: Point): number {
+  const range = document.createRange();
+  range.setStart(b.node, b.offset);
+  return range.comparePoint(a.node, a.offset);
+}
 
-  const measure = document.createRange();
-  measure.selectNodeContents(editor);
-  try {
-    measure.setEnd(range.startContainer, range.startOffset);
-  } catch {
-    return null;
+function pointToOffset(lines: Line[], point: Point): number {
+  let base = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const next = lines[i + 1];
+    if (next && comparePoints(point, next.start) >= 0) {
+      base += line.length + 1;
+      continue;
+    }
+    let consumed = 0;
+    for (const text of line.texts) {
+      if (point.node === text) return base + consumed + Math.min(point.offset, text.data.length);
+      if (comparePoints(point, { node: text, offset: 0 }) <= 0) return base + consumed;
+      consumed += text.data.length;
+    }
+    return base + line.length;
   }
-  return measure.toString().length;
+  return 0;
+}
+
+/** How many inline elements stand between a text node and its line's block. */
+function inlineDepth(text: Text, block: HTMLElement): number {
+  let depth = 0;
+  for (let node = text.parentNode; node && node !== block; node = node.parentNode) depth++;
+  return depth;
+}
+
+/** Where a caret on an empty line sits: inside a checklist item's span, never on the item. */
+function emptyLinePoint(line: Line): Point {
+  if (line.block.classList?.contains("checkbox-item")) {
+    const span = line.block.querySelector(":scope > span");
+    if (span) return { node: span, offset: 0 };
+  }
+  return line.start;
+}
+
+function offsetToPoint(lines: Line[], root: HTMLElement, offset: number): Point {
+  if (lines.length === 0) return { node: root, offset: 0 };
+  let base = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const isLast = i === lines.length - 1;
+    if (offset <= base + line.length || isLast) {
+      let remaining = Math.min(Math.max(0, offset - base), line.length);
+      if (line.texts.length === 0) return emptyLinePoint(line);
+      for (let t = 0; t < line.texts.length; t++) {
+        const text = line.texts[t];
+        if (remaining < text.data.length) return { node: text, offset: remaining };
+        if (remaining === text.data.length) {
+          // On the seam between two text nodes, take the one less deep in
+          // formatting: after a code span that is the plain text following it,
+          // before a bold run it is the plain text in front. Typing at the seam
+          // then carries on in plain text, as it would have before the rewrite.
+          const following = line.texts[t + 1];
+          if (following && inlineDepth(following, line.block) < inlineDepth(text, line.block)) {
+            return { node: following, offset: 0 };
+          }
+          return { node: text, offset: remaining };
+        }
+        remaining -= text.data.length;
+      }
+      const last = line.texts[line.texts.length - 1];
+      return { node: last, offset: last.data.length };
+    }
+    base += line.length + 1;
+  }
+  return { node: root, offset: 0 };
 }
 
 /**
- * Put the caret back at a character offset, clamping past the end rather than
- * giving up -- content can shrink between the save and the restore.
+ * The selection as offsets into the editor's text, or null if the selection is
+ * not in this editor.
+ *
+ * A saved Range holds node references, so any rewrite invalidates it. Offsets
+ * survive the nodes being replaced wholesale -- a new value arriving while the
+ * user types, an undo, a block conversion. They count one separator between
+ * lines, so the end of one line and the start of the next differ: the
+ * text-only count this replaced gave them the same number, and a restore put
+ * the caret back at the end of the line above.
  */
-export function setCaretOffset(editor: HTMLElement, offset: number): void {
+export function getSelectionOffsets(editor: HTMLElement): SelectionOffsets | null {
+  const validated = getValidatedSelection(editor);
+  if (!validated) return null;
+
+  const { selection, range } = validated;
+  const lines = collectLines(editor);
+  const start = pointToOffset(lines, { node: range.startContainer, offset: range.startOffset });
+  const end = range.collapsed ? start : pointToOffset(lines, { node: range.endContainer, offset: range.endOffset });
+  const backward =
+    !range.collapsed && selection.focusNode === range.startContainer && selection.focusOffset === range.startOffset;
+  return { start, end, backward };
+}
+
+/** Put the selection back at offsets, clamping past the end -- content can shrink in between. */
+export function setSelectionOffsets(editor: HTMLElement, offsets: SelectionOffsets): void {
   const selection = window.getSelection();
   if (!selection) return;
 
-  const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
-  let remaining = Math.max(0, offset);
-  let last: Text | null = null;
-
-  let node = walker.nextNode() as Text | null;
-  while (node) {
-    if (remaining <= node.data.length) {
-      collapseTo(selection, node, remaining);
-      return;
+  const lines = collectLines(editor);
+  const start = offsetToPoint(lines, editor, offsets.start);
+  const end = offsets.end === offsets.start ? start : offsetToPoint(lines, editor, offsets.end);
+  try {
+    if (offsets.backward) {
+      selection.setBaseAndExtent(end.node, end.offset, start.node, start.offset);
+    } else {
+      selection.setBaseAndExtent(start.node, start.offset, end.node, end.offset);
     }
-    remaining -= node.data.length;
-    last = node;
-    node = walker.nextNode() as Text | null;
+  } catch {
+    // A point that cannot hold a caret; leave the selection as it was.
   }
+}
 
-  if (last) {
-    collapseTo(selection, last, last.data.length);
-  } else {
-    collapseTo(selection, editor, 0);
-  }
+/** The caret at the start of an element's first line. */
+export function placeCaretAtStart(element: HTMLElement): void {
+  setSelectionOffsets(element, { start: 0, end: 0, backward: false });
+}
+
+/** The caret at the end of an element's last line. */
+export function placeCaretAtContentEnd(element: HTMLElement): void {
+  const end = Number.MAX_SAFE_INTEGER;
+  setSelectionOffsets(element, { start: end, end, backward: false });
 }
 
 /**
@@ -237,11 +333,10 @@ export function placeCaretAtEnd(element: HTMLElement): void {
 
 /** Put a fragment where the caret is, replacing the selection, caret after it. */
 function insertFragmentAtCaret(editor: HTMLElement, fragment: DocumentFragment): boolean {
-  const validated = getValidatedSelection();
+  const validated = getValidatedSelection(editor);
   if (!validated) return false;
 
   const { selection, range } = validated;
-  if (!editor.contains(range.commonAncestorContainer)) return false;
 
   const lastNode = fragment.lastChild;
   range.deleteContents();
@@ -288,8 +383,8 @@ export function insertTextAtCaret(editor: HTMLElement, text: string): boolean {
 }
 
 /** The text node the caret sits in, if it sits in one. */
-export function getCaretTextNode(): Text | null {
-  const validated = getValidatedSelection();
+export function getCaretTextNode(editor: HTMLElement): Text | null {
+  const validated = getValidatedSelection(editor);
   if (!validated) return null;
 
   const node = validated.range.startContainer;

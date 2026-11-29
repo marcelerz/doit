@@ -16,7 +16,7 @@
  * the mock rather than the behaviour. Those live in the e2e suite.
  */
 
-import { render, screen, fireEvent, act } from "@testing-library/react";
+import { render, screen, fireEvent, act, within } from "@testing-library/react";
 import RichTextEditor from "../RichTextEditor";
 import { getLinkPatternId } from "@/types/linkPattern";
 import { getColor } from "@/types/types";
@@ -403,6 +403,65 @@ describe("block conversions from the toolbar", () => {
     fireEvent.click(screen.getByTitle("Heading 2 (type ## )"));
 
     expect(editor().querySelector("h2")?.textContent).toBe("title");
+  });
+});
+
+describe("the toolbar acts on its own editor", () => {
+  // A note page has two editors, the body and the comment box, and the toolbar
+  // buttons keep focus where it was. They used to act on whatever the page's
+  // selection was: the body's Bullet turned the comment's text into the body.
+  function twoEditors() {
+    render(
+      <>
+        <RichTextEditor value="<div>note body</div>" onChange={jest.fn()} alwaysEditable />
+        <RichTextEditor value="<div>comment text</div>" onChange={jest.fn()} alwaysEditable />
+      </>,
+    );
+    const [body, comment] = screen.getAllByTestId("rich-text-editor");
+    return { body, comment, bodyToolbar: body.previousElementSibling as HTMLElement };
+  }
+
+  it("leaves another editor's selection alone and converts its own line", () => {
+    const { body, comment, bodyToolbar } = twoEditors();
+    window.getSelection()!.collapse(comment.querySelector("div")!.firstChild, 3);
+
+    fireEvent.click(within(bodyToolbar).getByTitle("Bullet List (type - )"));
+
+    expect(comment.innerHTML).toBe("<div>comment text</div>");
+    expect(body.innerHTML).toBe("<ul><li>note body</li></ul>");
+  });
+
+  it("puts its own last selection back, rather than acting at the end", () => {
+    render(
+      <>
+        <RichTextEditor value="<div>first</div><div>second</div>" onChange={jest.fn()} alwaysEditable />
+        <RichTextEditor value="<div>comment text</div>" onChange={jest.fn()} alwaysEditable />
+      </>,
+    );
+    const [body, comment] = screen.getAllByTestId("rich-text-editor");
+    window.getSelection()!.collapse(body.querySelector("div")!.firstChild, 2);
+    act(() => {
+      document.dispatchEvent(new Event("selectionchange"));
+    });
+    window.getSelection()!.collapse(comment.querySelector("div")!.firstChild, 3);
+
+    fireEvent.click(within(body.previousElementSibling as HTMLElement).getByTitle("Bullet List (type - )"));
+
+    expect(body.innerHTML).toBe("<ul><li>first</li></ul><div>second</div>");
+  });
+
+  it("does not touch the page outside every editor", () => {
+    const { body, bodyToolbar } = twoEditors();
+    const heading = document.createElement("h1");
+    heading.textContent = "DoIt";
+    document.body.appendChild(heading);
+    window.getSelection()!.selectAllChildren(heading);
+
+    fireEvent.click(within(bodyToolbar).getByTitle("Inline Code (type `text`)"));
+
+    expect(heading.innerHTML).toBe("DoIt");
+    expect(body.querySelector("code")).not.toBeNull();
+    heading.remove();
   });
 });
 

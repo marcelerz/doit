@@ -70,14 +70,14 @@ export function createCheckboxListItem(text: string = "", checked: boolean = fal
 
 // Convert current line to a bullet list
 export function convertToBulletList(editor: HTMLDivElement, initialText: string = "", triggerLength: number = 0): void {
-  const validated = getValidatedSelection();
+  const validated = getValidatedSelection(editor);
   if (!validated) return;
 
   const { range } = validated;
 
   // Get remaining text BEFORE modifying the DOM
   const { remainingText, textNode } = triggerLength > 0
-    ? getTextAfterTrigger(triggerLength)
+    ? getTextAfterTrigger(editor, triggerLength)
     : { remainingText: initialText, textNode: null };
 
   const block = getCurrentBlock(editor);
@@ -99,14 +99,14 @@ export function convertToBulletList(editor: HTMLDivElement, initialText: string 
 
 // Convert current line to an ordered list
 export function convertToOrderedList(editor: HTMLDivElement, initialText: string = "", triggerLength: number = 0): void {
-  const validated = getValidatedSelection();
+  const validated = getValidatedSelection(editor);
   if (!validated) return;
 
   const { range } = validated;
 
   // Get remaining text BEFORE modifying the DOM
   const { remainingText, textNode } = triggerLength > 0
-    ? getTextAfterTrigger(triggerLength)
+    ? getTextAfterTrigger(editor, triggerLength)
     : { remainingText: initialText, textNode: null };
 
   const block = getCurrentBlock(editor);
@@ -128,14 +128,14 @@ export function convertToOrderedList(editor: HTMLDivElement, initialText: string
 
 // Convert current line to a checkbox list
 export function convertToCheckboxList(editor: HTMLDivElement, checked: boolean = false, initialText: string = "", triggerLength: number = 0): void {
-  const validated = getValidatedSelection();
+  const validated = getValidatedSelection(editor);
   if (!validated) return;
 
   const { range } = validated;
 
   // Get remaining text BEFORE modifying the DOM
   const { remainingText, textNode } = triggerLength > 0
-    ? getTextAfterTrigger(triggerLength)
+    ? getTextAfterTrigger(editor, triggerLength)
     : { remainingText: initialText, textNode: null };
 
   const block = getCurrentBlock(editor);
@@ -165,14 +165,14 @@ export function convertToCheckboxList(editor: HTMLDivElement, checked: boolean =
 
 // Convert current line to a blockquote
 export function convertToBlockquote(editor: HTMLDivElement, initialText: string = "", triggerLength: number = 0): void {
-  const validated = getValidatedSelection();
+  const validated = getValidatedSelection(editor);
   if (!validated) return;
 
   const { range } = validated;
 
   // Get remaining text BEFORE modifying the DOM
   const { remainingText, textNode } = triggerLength > 0
-    ? getTextAfterTrigger(triggerLength)
+    ? getTextAfterTrigger(editor, triggerLength)
     : { remainingText: initialText, textNode: null };
 
   const block = getCurrentBlock(editor);
@@ -198,14 +198,14 @@ export function convertToBlockquote(editor: HTMLDivElement, initialText: string 
 
 // Convert current line to a header
 export function convertToHeader(editor: HTMLDivElement, level: number, initialText: string = "", triggerLength: number = 0): void {
-  const validated = getValidatedSelection();
+  const validated = getValidatedSelection(editor);
   if (!validated) return;
 
   const { range } = validated;
 
   // Get remaining text BEFORE modifying the DOM
   const { remainingText, textNode } = triggerLength > 0
-    ? getTextAfterTrigger(triggerLength)
+    ? getTextAfterTrigger(editor, triggerLength)
     : { remainingText: initialText, textNode: null };
 
   const block = getCurrentBlock(editor);

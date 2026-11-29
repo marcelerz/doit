@@ -3,8 +3,10 @@ import { sanitizeHtml, escapeHtmlAttribute, sanitizeUrl } from "@/utils/sanitize
 import {
   isRangeValid,
   getLineTextBeforeCursor,
-  getCaretOffset,
-  setCaretOffset,
+  getSelectionOffsets,
+  setSelectionOffsets,
+  getRangeIn,
+  placeCaretAtContentEnd,
   placeCaretAtEnd,
   insertHtmlAtCaret,
   insertTextAtCaret,
@@ -177,13 +179,54 @@ export default function RichTextEditor({
     const focused = document.activeElement === editor;
     if (focused && next === lastEmittedRef.current) return;
 
-    const caret = focused ? getCaretOffset(editor) : null;
+    const caret = focused ? getSelectionOffsets(editor) : null;
 
     editor.innerHTML = sanitizeHtml(next);
     domValueRef.current = next;
 
-    if (caret !== null) setCaretOffset(editor, caret);
+    if (caret !== null) setSelectionOffsets(editor, caret);
   }, [value, isEditing]);
+
+  /**
+   * The last selection the user made inside this editor.
+   *
+   * The toolbar keeps focus where it was, so when a button is clicked the
+   * page's selection can be anywhere: in the other editor on the same page, or
+   * on the app's own heading. Every button used to act on it regardless. Now a
+   * button puts this editor's own selection back first -- or, if it never had
+   * one, the caret at the end -- and acts on that.
+   */
+  const lastRangeRef = useRef<Range | null>(null);
+  useEffect(() => {
+    if (!isEditing) return;
+    const remember = () => {
+      const editor = editorRef.current;
+      const range = editor ? getRangeIn(editor) : null;
+      if (range) lastRangeRef.current = range.cloneRange();
+    };
+    document.addEventListener("selectionchange", remember);
+    return () => document.removeEventListener("selectionchange", remember);
+  }, [isEditing]);
+
+  /** Focus this editor with its own selection in place, for a toolbar action. */
+  const prepareToolbarAction = (): HTMLDivElement | null => {
+    const editor = editorRef.current;
+    if (!editor) return null;
+    // Read before focusing: focusing can move the selection to the start.
+    const saved = lastRangeRef.current;
+    const target =
+      getRangeIn(editor)?.cloneRange() ??
+      (saved && isRangeValid(saved) && editor.contains(saved.commonAncestorContainer) ? saved : null);
+    if (document.activeElement !== editor) editor.focus({ preventScroll: true });
+    const selection = window.getSelection();
+    if (target && selection) {
+      selection.removeAllRanges();
+      selection.addRange(target);
+    } else {
+      placeCaretAtContentEnd(editor);
+    }
+    return editor;
+  };
 
   // Cleanup on unmount -- committing what is pending rather than dropping it.
   // Closing a note with Escape used to throw away everything typed in the last
@@ -314,6 +357,7 @@ export default function RichTextEditor({
 
   // Handle link button click from toolbar
   const handleLinkButtonClick = () => {
+    prepareToolbarAction();
     const selection = window.getSelection();
     if (selection && selection.rangeCount > 0) {
       const range = selection.getRangeAt(0);
@@ -346,8 +390,8 @@ export default function RichTextEditor({
 
   // Toolbar button handler - applies formatting and refocuses editor
   const applyFormatting = (command: string) => {
+    if (!prepareToolbarAction()) return;
     execFormat(command);
-    editorRef.current?.focus();
     emitChange();
   };
 
@@ -362,7 +406,7 @@ export default function RichTextEditor({
    *   keep this text  ->  keep this text<ul><li><br></li></ul>
    */
   const insertBlockElement = (type: "bullet" | "ordered" | "checkbox" | "quote" | "h1" | "h2" | "h3" | "h4") => {
-    const editor = editorRef.current;
+    const editor = prepareToolbarAction();
     if (!editor) return;
 
     const selection = window.getSelection();
@@ -378,7 +422,7 @@ export default function RichTextEditor({
       } else {
         // A bare text node with no block around it: nothing gets replaced, so
         // the line has to be emptied here or the text would appear twice.
-        const line = getCaretTextNode();
+        const line = getCaretTextNode(editor);
         selectedText = line?.data || "";
         if (line) line.data = "";
       }
@@ -418,8 +462,7 @@ export default function RichTextEditor({
 
   // Handle list indentation from toolbar
   const handleToolbarIndent = (indent: boolean) => {
-    if (!editorRef.current) return;
-    editorRef.current.focus();
+    if (!prepareToolbarAction() || !editorRef.current) return;
     if (handleListIndent(editorRef.current, indent)) {
       emitChange();
     }
@@ -427,19 +470,14 @@ export default function RichTextEditor({
 
   // Insert inline code at cursor
   const insertInlineCode = () => {
-    const editor = editorRef.current;
+    const editor = prepareToolbarAction();
     if (!editor) return;
 
-    // Read the selection before focusing rather than after. Focusing can
-    // collapse it, and then the button quietly inserts an empty code span
-    // instead of wrapping what the user highlighted.
     const selection = window.getSelection();
     if (!selection || selection.rangeCount === 0) return;
 
     const selectedText = selection.toString();
     const range = selection.getRangeAt(0).cloneRange();
-
-    editor.focus();
 
     const code = document.createElement("code");
     if (selectedText !== "") {
@@ -895,7 +933,7 @@ export default function RichTextEditor({
 
             // Handle Space key - check for markdown triggers
             if (e.key === " " && editorRef.current) {
-              const textBefore = getLineTextBeforeCursor();
+              const textBefore = getLineTextBeforeCursor(editorRef.current);
 
               // Check for header patterns: # , ## , ### , ####
               const headerMatch = textBefore.match(/^(#{1,4})$/);

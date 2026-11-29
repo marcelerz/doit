@@ -20,12 +20,14 @@ import {
   isCursorAtBlockStart,
   getTextAfterTrigger,
   clearCurrentLine,
-  getCaretOffset,
-  setCaretOffset,
+  getSelectionOffsets,
+  setSelectionOffsets,
+  getRangeIn,
   placeCaretAtEnd,
   insertHtmlAtCaret,
   insertTextAtCaret,
 } from "../selection";
+import { editorWith as markupEditor, markup } from "@/__tests__/helpers/richTextMarkup";
 
 /** Put the caret inside `node` at `offset` and return the live range. */
 function placeCaret(node: Node, offset: number): Range {
@@ -53,16 +55,25 @@ afterEach(() => {
 
 describe("getValidatedSelection", () => {
   it("returns null when nothing is selected", () => {
-    expect(getValidatedSelection()).toBeNull();
+    expect(getValidatedSelection(editorWith("<div>x</div>"))).toBeNull();
   });
 
-  it("returns the selection and range when the caret is in the document", () => {
+  it("returns the selection and range when the caret is in the editor", () => {
     const editor = editorWith("<div>hello</div>");
     placeCaret(editor.firstChild!.firstChild!, 2);
 
-    const validated = getValidatedSelection();
+    const validated = getValidatedSelection(editor);
     expect(validated).not.toBeNull();
     expect(validated!.range.startOffset).toBe(2);
+  });
+
+  it("returns null when the caret is in the document but not in this editor", () => {
+    // A toolbar acting on this would rewrite another editor, or the app.
+    const editor = editorWith("<div>mine</div>");
+    const other = editorWith("<div>theirs</div>");
+    placeCaret(other.firstChild!.firstChild!, 2);
+
+    expect(getValidatedSelection(editor)).toBeNull();
   });
 
   it("returns null when the range points outside the document", () => {
@@ -78,7 +89,7 @@ describe("getValidatedSelection", () => {
       // Acting on this range would write into a subtree nobody can see, so the
       // connectivity check is the only thing standing between the editor and a
       // silent no-op the user reads as lost input.
-      expect(getValidatedSelection()).toBeNull();
+      expect(getValidatedSelection(editorWith("<div>x</div>"))).toBeNull();
     } finally {
       window.getSelection = real;
     }
@@ -94,7 +105,7 @@ describe("getValidatedSelection", () => {
         },
       }) as unknown as Selection;
     try {
-      expect(getValidatedSelection()).toBeNull();
+      expect(getValidatedSelection(editorWith("<div>x</div>"))).toBeNull();
     } finally {
       window.getSelection = real;
     }
@@ -164,21 +175,21 @@ describe("getCurrentBlock", () => {
 
 describe("getLineTextBeforeCursor", () => {
   it("returns an empty string with no selection", () => {
-    expect(getLineTextBeforeCursor()).toBe("");
+    expect(getLineTextBeforeCursor(editorWith("<div>x</div>"))).toBe("");
   });
 
   it("returns only the text to the left of the caret", () => {
     const editor = editorWith("<div>hello world</div>");
     placeCaret(editor.firstChild!.firstChild!, 5);
 
-    expect(getLineTextBeforeCursor()).toBe("hello");
+    expect(getLineTextBeforeCursor(editor)).toBe("hello");
   });
 
   it("returns an empty string when the caret is on an element, not text", () => {
     const editor = editorWith("<div><br></div>");
     placeCaret(editor.firstChild!, 0);
 
-    expect(getLineTextBeforeCursor()).toBe("");
+    expect(getLineTextBeforeCursor(editor)).toBe("");
   });
 });
 
@@ -212,7 +223,7 @@ describe("isCursorAtBlockStart", () => {
 
 describe("getTextAfterTrigger", () => {
   it("returns empty values with no selection", () => {
-    expect(getTextAfterTrigger(2)).toEqual({ remainingText: "", textNode: null, block: null });
+    expect(getTextAfterTrigger(editorWith("<div>x</div>"), 2)).toEqual({ remainingText: "", textNode: null, block: null });
   });
 
   it("drops the trigger and keeps the rest of the line", () => {
@@ -220,7 +231,7 @@ describe("getTextAfterTrigger", () => {
     const text = editor.firstChild!.firstChild! as Text;
     placeCaret(text, 2); // just past "- "
 
-    const result = getTextAfterTrigger(2);
+    const result = getTextAfterTrigger(editor, 2);
     expect(result.remainingText).toBe("item");
     expect(result.textNode).toBe(text);
   });
@@ -229,7 +240,7 @@ describe("getTextAfterTrigger", () => {
     const editor = editorWith("<div>ab# cd</div>");
     placeCaret(editor.firstChild!.firstChild!, 4); // just past "# "
 
-    expect(getTextAfterTrigger(2).remainingText).toBe("abcd");
+    expect(getTextAfterTrigger(editor, 2).remainingText).toBe("abcd");
   });
 });
 
@@ -253,80 +264,123 @@ describe("clearCurrentLine", () => {
  * the editor writes new HTML those nodes are gone, and every guard the
  * component grew around that is a symptom of storing the wrong thing.
  */
-describe("getCaretOffset / setCaretOffset", () => {
-  it("counts characters, not nodes", () => {
-    const editor = editorWith("<div>abc<b>def</b>ghi</div>");
-    const bold = editor.querySelector("b")!;
-    placeCaret(bold.firstChild!, 2); // between "de" and "f"
+describe("getSelectionOffsets / setSelectionOffsets", () => {
+  // Offsets count characters plus one separator between lines, so the end of
+  // one line and the start of the next are different numbers. The text-only
+  // count these replace gave both the same number, and a restore after a
+  // rewrite put the caret back at the end of the previous line.
+  const offsetsOf = (source: string) => getSelectionOffsets(markupEditor(source));
+  const restored = (source: string, start: number, end = start) => {
+    const editor = markupEditor(source);
+    setSelectionOffsets(editor, { start, end, backward: false });
+    return markup(editor);
+  };
 
-    expect(getCaretOffset(editor)).toBe(5);
+  it.each([
+    ["counts characters, not nodes", "<div>abc<b>de|f</b>ghi</div>", 5],
+    ["puts one separator between lines", "<div>one</div><div>two|</div>", 7],
+    ["tells the end of a line from the start of the next", "<div>one</div><div>|two</div>", 4],
+    ["gives an empty line a position of its own", "<div>a</div><div>|<br></div><div>c</div>", 2],
+    ["treats the bare first line like any other", "Hello<div>|World</div>", 6],
+    ["counts a br that ends a line", "<div>a<br>|b</div>", 2],
+    ["ignores a trailing br, which makes no line", "<div>a<br></div><div>|c</div>", 2],
+    ["counts nested list items as lines", "<ul><li>a<ul><li>b</li></ul></li><li>|c</li></ul>", 4],
+    ["ignores the whitespace between blocks in stored markup", "<div>a</div>\n<div>|b</div>", 2],
+    ["puts a caret before a checkbox at the start of its line", '<ul><li>x</li><li>|<input type="checkbox"><span>y</span></li></ul>', 2],
+  ])("%s", (_label, source, offset) => {
+    expect(offsetsOf(source)).toEqual({ start: offset, end: offset, backward: false });
   });
 
-  it("counts across blocks, since block boundaries carry no character", () => {
-    const editor = editorWith("<div>one</div><div>two</div>");
-    placeCaret(editor.lastChild!.firstChild!, 3);
+  it("reads both ends of a selection across lines", () => {
+    expect(offsetsOf("<div>o{ne</div><div>tw}o</div>")).toEqual({ start: 1, end: 6, backward: false });
+  });
 
-    expect(getCaretOffset(editor)).toBe(6);
+  it("knows a selection made backwards", () => {
+    const editor = markupEditor("<div>one two</div>");
+    const text = editor.firstChild!.firstChild!;
+    window.getSelection()!.setBaseAndExtent(text, 7, text, 4);
+
+    expect(getSelectionOffsets(editor)).toEqual({ start: 4, end: 7, backward: true });
+  });
+
+  it.each([
+    ["the start of a later line, not the end of the one before", "<div>one</div><div>two</div>", 4, "<div>one</div><div>|two</div>"],
+    ["an empty line", "<div>a</div><div><br></div><div>c</div>", 2, "<div>a</div><div>|<br></div><div>c</div>"],
+    ["the span of an empty checklist item, never the item itself", '<ul class="checklist"><li class="checkbox-item"><input type="checkbox"><span>x</span></li><li class="checkbox-item"><input type="checkbox"><span><br></span></li></ul>', 2, '<ul class="checklist"><li class="checkbox-item"><input type="checkbox"><span>x</span></li><li class="checkbox-item"><input type="checkbox"><span>|<br></span></li></ul>'],
+    ["the text after a code span rather than inside it", "<div><code>abc</code>def</div>", 3, "<div><code>abc</code>|def</div>"],
+    ["the plain text before a bold run rather than inside it", "<div>abc<b>def</b></div>", 3, "<div>abc|<b>def</b></div>"],
+    ["the end, when the content shrank under it", "<div>short</div>", 999, "<div>short|</div>"],
+    ["an empty block, when there is no text at all", "<div><br></div>", 3, "<div>|<br></div>"],
+  ])("restores into %s", (_label, source, offset, expected) => {
+    expect(restored(source, offset)).toBe(expected);
+  });
+
+  it("restores a selection across lines", () => {
+    expect(restored("<div>one</div><div>two</div>", 1, 6)).toBe("<div>o{ne</div><div>tw}o</div>");
+  });
+
+  it("restores a backward selection backwards", () => {
+    const editor = markupEditor("<div>one two</div>");
+    setSelectionOffsets(editor, { start: 4, end: 7, backward: true });
+
+    const selection = window.getSelection()!;
+    expect(selection.anchorOffset).toBe(7);
+    expect(selection.focusOffset).toBe(4);
   });
 
   it("survives the content being rebuilt, which a saved Range does not", () => {
-    const editor = editorWith("<div>hello world</div>");
-    placeCaret(editor.firstChild!.firstChild!, 5);
-    const offset = getCaretOffset(editor)!;
+    const editor = markupEditor("<div>one</div><div>|two</div>");
+    const offsets = getSelectionOffsets(editor)!;
 
     // What the editor does when a new value arrives.
-    editor.innerHTML = "<div>hello world</div>";
-    setCaretOffset(editor, offset);
+    editor.innerHTML = "<div>one</div><div>two</div>";
+    setSelectionOffsets(editor, offsets);
 
-    const range = window.getSelection()!.getRangeAt(0);
-    expect(range.startContainer.textContent).toBe("hello world");
-    expect(range.startOffset).toBe(5);
-    expect(range.collapsed).toBe(true);
-  });
-
-  it("lands in the right node when the offset spans several", () => {
-    const editor = editorWith("<div>abc</div><div>defgh</div>");
-
-    setCaretOffset(editor, 5);
-
-    const range = window.getSelection()!.getRangeAt(0);
-    expect(range.startContainer.textContent).toBe("defgh");
-    expect(range.startOffset).toBe(2);
-  });
-
-  it("clamps to the end when the content shrank under it", () => {
-    const editor = editorWith("<div>short</div>");
-
-    setCaretOffset(editor, 999);
-
-    const range = window.getSelection()!.getRangeAt(0);
-    expect(range.startContainer.textContent).toBe("short");
-    expect(range.startOffset).toBe(5);
-  });
-
-  it("falls back to the editor itself when there is no text to land in", () => {
-    const editor = editorWith("<div><br></div>");
-
-    setCaretOffset(editor, 3);
-
-    const range = window.getSelection()!.getRangeAt(0);
-    expect(range.startContainer).toBe(editor);
-    expect(range.startOffset).toBe(0);
+    expect(markup(editor)).toBe("<div>one</div><div>|two</div>");
   });
 
   it("reads null when the caret is in a different editor", () => {
-    const editor = editorWith("<div>mine</div>");
-    const other = editorWith("<div>theirs</div>");
-    placeCaret(other.firstChild!.firstChild!, 2);
+    const editor = markupEditor("<div>mine</div>");
+    markupEditor("<div>the|irs</div>");
 
-    expect(getCaretOffset(editor)).toBeNull();
+    expect(getSelectionOffsets(editor)).toBeNull();
   });
 
   it("reads null with no selection at all", () => {
-    const editor = editorWith("<div>text</div>");
+    const editor = markupEditor("<div>text</div>");
     window.getSelection()!.removeAllRanges();
 
-    expect(getCaretOffset(editor)).toBeNull();
+    expect(getSelectionOffsets(editor)).toBeNull();
+  });
+});
+
+describe("getRangeIn", () => {
+  it("returns the range when both ends are in the editor", () => {
+    const editor = markupEditor("<div>a{b}c</div>");
+
+    expect(getRangeIn(editor)?.toString()).toBe("b");
+  });
+
+  it("returns null when the selection is in another editor or outside every editor", () => {
+    const editor = markupEditor("<div>mine</div>");
+    markupEditor("<div>the|irs</div>");
+    expect(getRangeIn(editor)).toBeNull();
+
+    const heading = document.createElement("h1");
+    heading.textContent = "App";
+    document.body.appendChild(heading);
+    window.getSelection()!.selectAllChildren(heading);
+    expect(getRangeIn(editor)).toBeNull();
+  });
+
+  it("returns null when only one end is in the editor", () => {
+    const editor = markupEditor("<div>mine</div>");
+    const outside = document.createElement("p");
+    outside.textContent = "out";
+    document.body.appendChild(outside);
+    window.getSelection()!.setBaseAndExtent(editor.firstChild!.firstChild!, 1, outside.firstChild!, 1);
+
+    expect(getRangeIn(editor)).toBeNull();
   });
 });
 

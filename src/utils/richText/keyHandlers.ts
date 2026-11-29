@@ -12,7 +12,7 @@ import {
   ensureEditable,
   getCurrentBlock,
   isCursorAtBlockStart,
-  setCaretOffset,
+  placeCaretAtStart,
 } from "./selection";
 import {
   isListItemEmpty,
@@ -54,7 +54,7 @@ export function handleListEnter(editor: HTMLDivElement): boolean {
   const list = li.parentElement;
   if (!list || (list.tagName !== "UL" && list.tagName !== "OL")) return false;
 
-  const validated = getValidatedSelection();
+  const validated = getValidatedSelection(editor);
   if (!validated) return false;
 
   const { selection } = validated;
@@ -128,7 +128,7 @@ export function handleBlockquoteEnter(editor: HTMLDivElement): boolean {
 
   // If empty, exit blockquote
   if (blockquote.textContent?.trim() === "") {
-    const validated = getValidatedSelection();
+    const validated = getValidatedSelection(editor);
     if (!validated) return false;
 
     const { selection } = validated;
@@ -157,7 +157,7 @@ export function handleHeaderEnter(editor: HTMLDivElement): boolean {
   if (!headerTags.includes(block.tagName)) return false;
 
   // Create a new paragraph after the header
-  const validated = getValidatedSelection();
+  const validated = getValidatedSelection(editor);
   if (!validated) return false;
 
   const { selection } = validated;
@@ -203,7 +203,7 @@ export function handleListBackspace(editor: HTMLDivElement): boolean {
   const list = li.parentElement;
   if (!list || (list.tagName !== "UL" && list.tagName !== "OL")) return false;
 
-  const validated = getValidatedSelection();
+  const validated = getValidatedSelection(editor);
   if (!validated) return false;
 
   // A checkbox item keeps its text in the span beside the input, and the input
@@ -219,7 +219,7 @@ export function handleListBackspace(editor: HTMLDivElement): boolean {
     list.insertAdjacentElement("beforebegin", p);
   }
 
-  setCaretOffset(p, 0);
+  placeCaretAtStart(p);
   return true;
 }
 
@@ -233,13 +233,13 @@ export function handleBlockquoteBackspace(editor: HTMLDivElement): boolean {
   const blockquote = block.tagName === "BLOCKQUOTE" ? block : block.closest("blockquote");
   if (!blockquote) return false;
 
-  const validated = getValidatedSelection();
+  const validated = getValidatedSelection(editor);
   if (!validated) return false;
 
   const p = unwrapToBlock(blockquote);
   blockquote.replaceWith(p);
 
-  setCaretOffset(p, 0);
+  placeCaretAtStart(p);
   return true;
 }
 
@@ -253,13 +253,13 @@ export function handleHeaderBackspace(editor: HTMLDivElement): boolean {
   const headerTags = ["H1", "H2", "H3", "H4"];
   if (!headerTags.includes(block.tagName)) return false;
 
-  const validated = getValidatedSelection();
+  const validated = getValidatedSelection(editor);
   if (!validated) return false;
 
   const p = unwrapToBlock(block);
   block.replaceWith(p);
 
-  setCaretOffset(p, 0);
+  placeCaretAtStart(p);
   return true;
 }
 
@@ -274,7 +274,7 @@ export function handleListIndent(editor: HTMLDivElement, indent: boolean): boole
   const list = li.parentElement;
   if (!list || (list.tagName !== "UL" && list.tagName !== "OL")) return false;
 
-  const validated = getValidatedSelection();
+  const validated = getValidatedSelection(editor);
   if (!validated) return false;
 
   if (indent) {
@@ -344,8 +344,8 @@ export function handleListIndent(editor: HTMLDivElement, indent: boolean): boole
 }
 
 // Convert inline code with backticks (`) - standard markdown style
-export function convertInlineCode(_editor: HTMLDivElement): boolean {
-  const validated = getValidatedSelection();
+export function convertInlineCode(editor: HTMLDivElement): boolean {
+  const validated = getValidatedSelection(editor);
   if (!validated) return false;
 
   const { selection, range } = validated;
