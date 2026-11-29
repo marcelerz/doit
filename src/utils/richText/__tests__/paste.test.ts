@@ -8,7 +8,7 @@
  * clipboard.
  */
 
-import { cleanPastedHtml, insertPastedHtml, insertPastedText } from "../paste";
+import { cleanAfterDrop, cleanPastedHtml, insertPastedHtml, insertPastedText } from "../paste";
 import { editorWith, markup } from "@/__tests__/helpers/richTextMarkup";
 
 const CHECK = (text: string, checked = false) =>
@@ -68,6 +68,17 @@ describe("cleanPastedHtml", () => {
 
   it("still removes what the sanitiser removes", () => {
     expect(cleanPastedHtml('<div>ok<img src="x.png"><script>bad()</script></div>')).toBe("<div>ok</div>");
+  });
+
+  it("drops a block the sanitiser left with nothing in it", () => {
+    // An empty <div> is a line with no height: there, but impossible to click into.
+    expect(cleanPastedHtml('<p><img src="x.png"></p><blockquote><p><img src="y.png"></p></blockquote><p>ok</p>')).toBe("<div>ok</div>");
+  });
+
+  it("does not wrap an underlined link's text in <u>", () => {
+    expect(cleanPastedHtml('<a href="https://example.com/" style="text-decoration: underline">x</a>')).toBe(
+      '<a href="https://example.com/" target="_blank" rel="noopener noreferrer">x</a>',
+    );
   });
 
   it("returns nothing for nothing", () => {
@@ -222,5 +233,43 @@ describe("insertPastedText", () => {
     window.getSelection()!.removeAllRanges();
 
     expect(insertPastedText(editor, "x")).toBe(false);
+  });
+});
+
+describe("cleanAfterDrop", () => {
+  afterEach(() => {
+    document.body.innerHTML = "";
+    window.getSelection()?.removeAllRanges();
+  });
+
+  it("cleans what the browser dropped in as a paste is cleaned, keeping the selection on it", () => {
+    // What Chrome put in for HTML dropped from another app: the source's
+    // styles copied onto spans, and an image the sanitiser does not allow.
+    const editor = editorWith(
+      '<div>first<span style="color: rgb(0, 0, 0); font-family: Arial;">{ dropped </span><b style="color: rgb(0, 0, 0);">bold}</b></div><p style="color:#000000"><img src="x.png"></p><div>second</div>',
+    );
+
+    expect(cleanAfterDrop(editor)).toBe(true);
+
+    expect(markup(editor)).toBe("<div>first{ dropped <b>bold}</b></div><div>second</div>");
+  });
+
+  it("leaves the editor's own text as it is: spacing in code, and links", () => {
+    const editor = editorWith(
+      '<div><code>x  y</code> <a href="https://example.com/" target="_blank" rel="noopener noreferrer" style="color: #2563eb; text-decoration: underline;">link</a><span style="color: red">|d</span></div>',
+    );
+
+    cleanAfterDrop(editor);
+
+    expect(editor.innerHTML).toBe(
+      '<div><code>x  y</code> <a href="https://example.com/" target="_blank" rel="noopener noreferrer">link</a>d</div>',
+    );
+  });
+
+  it("changes nothing when there is nothing to clean", () => {
+    const editor = editorWith("<div>pla|in</div>");
+
+    expect(cleanAfterDrop(editor)).toBe(false);
+    expect(markup(editor)).toBe("<div>pla|in</div>");
   });
 });

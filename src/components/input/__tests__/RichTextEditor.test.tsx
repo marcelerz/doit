@@ -346,6 +346,21 @@ describe("pasting", () => {
   });
 });
 
+describe("dropping", () => {
+  it("cleans what the browser dropped in, and saves the cleaned content", () => {
+    const onChange = jest.fn();
+    render(<RichTextEditor value="<div>first</div>" onChange={onChange} alwaysEditable />);
+    // The browser puts dropped HTML in itself, as it came.
+    editor().innerHTML = '<div>first<span style="color: rgb(0, 0, 0);">&nbsp;dropped</span><img src="x.png"></div>';
+
+    fireEvent(editor(), new InputEvent("input", { inputType: "insertFromDrop", bubbles: true }));
+    settle();
+
+    expect(editor().innerHTML).toBe("<div>first&nbsp;dropped</div>");
+    expect(onChange).toHaveBeenLastCalledWith("<div>first&nbsp;dropped</div>");
+  });
+});
+
 describe("view mode", () => {
   it("shows rendered content until it is clicked", () => {
     render(<RichTextEditor value="<b>rendered</b>" onChange={jest.fn()} />);

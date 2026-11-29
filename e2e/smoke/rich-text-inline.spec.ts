@@ -122,4 +122,28 @@ test.describe("Rich text: inline", () => {
       expect(await editorMarkup(body)).toBe("<div>x&nbsp;&nbsp;y|</div>");
     });
   });
+
+  test.describe("drop", () => {
+    test("HTML dropped from another app is cleaned like a paste", async ({ page, todoApp, browserName }) => {
+      test.skip(browserName !== "chromium", "Only Chromium can drop data from outside the page in a test");
+      const body = await openNoteBody(page, todoApp);
+      await setEditorMarkup(body, "<div>first line|</div><div>second line</div>");
+      const line = (await body.locator("div").first().boundingBox())!;
+      const [x, y] = [line.x + line.width - 4, line.y + line.height / 2];
+      const data = {
+        items: [
+          { mimeType: "text/html", data: '<p style="color:#000000;font-family:Arial">Dropped <b>bold</b><img src="x.png"></p>' },
+          { mimeType: "text/plain", data: "Dropped bold" },
+        ],
+        dragOperationsMask: 1,
+      };
+
+      const cdp = await page.context().newCDPSession(page);
+      for (const type of ["dragEnter", "dragOver", "drop"] as const) await cdp.send("Input.dispatchDragEvent", { type, x, y, data });
+
+      await expect(body.locator("b")).toHaveText("bold");
+      await expect(body).toContainText("Dropped");
+      expect(await body.evaluate((element) => element.innerHTML)).not.toMatch(/style=|<img/);
+    });
+  });
 });

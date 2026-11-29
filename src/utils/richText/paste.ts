@@ -20,6 +20,11 @@
  * pasted into a list item stayed one item. Now pasted blocks split the line
  * they land in and go between its halves; inside a list, every pasted line
  * becomes an item of that list.
+ *
+ * A drop is cleaned the same way. The browser puts dropped HTML in itself,
+ * as it came, so the editor's content is cleaned once it is in -- all of it,
+ * since there is no telling which part was dropped, leaving its whitespace
+ * alone, since that is the user's own.
  */
 
 import { sanitizeHtml } from "@/utils/sanitize";
@@ -91,7 +96,7 @@ function restructure(root: DocumentFragment): void {
     const style = element.getAttribute("style") ?? "";
     if (/font-weight\s*:\s*(bold|bolder|[6-9]00)/i.test(style)) wrapChildren(element, "b");
     if (/font-style\s*:\s*italic/i.test(style)) wrapChildren(element, "i");
-    if (/text-decoration[^;]*underline/i.test(style)) wrapChildren(element, "u");
+    if (/text-decoration[^;]*underline/i.test(style) && element.tagName !== "A") wrapChildren(element, "u");
   }
 
   // A table row becomes a line; its cells are separated by a space.
@@ -118,7 +123,7 @@ function restructure(root: DocumentFragment): void {
 }
 
 /** After the sanitiser. */
-function tidy(root: DocumentFragment): void {
+function tidy(root: DocumentFragment, collapseWhitespace: boolean): void {
   for (const p of Array.from(root.querySelectorAll("p"))) replaceTag(p, "div");
 
   for (const element of Array.from(root.querySelectorAll("*"))) {
@@ -147,6 +152,13 @@ function tidy(root: DocumentFragment): void {
     if (!isCheckboxText && span.attributes.length === 0) unwrap(span);
   }
 
+  // A block the sanitiser emptied is a line with no height. Innermost first,
+  // so a quote left holding only such a block goes as well.
+  for (const block of Array.from(root.querySelectorAll("div, h1, h2, h3, h4, blockquote")).reverse()) {
+    if (block.childNodes.length === 0) block.remove();
+  }
+
+  if (!collapseWhitespace) return;
   // Whitespace from the source: runs collapse, and between blocks it goes.
   const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const texts: Text[] = [];
@@ -160,7 +172,7 @@ function tidy(root: DocumentFragment): void {
   root.normalize();
 }
 
-export function cleanPastedHtml(html: string): string {
+function clean(html: string, collapseWhitespace: boolean): string {
   if (html.trim() === "") return "";
   const before = document.createElement("template");
   before.innerHTML = html;
@@ -168,8 +180,22 @@ export function cleanPastedHtml(html: string): string {
 
   const after = document.createElement("template");
   after.innerHTML = sanitizeHtml(before.innerHTML);
-  tidy(after.content);
+  tidy(after.content, collapseWhitespace);
   return after.innerHTML;
+}
+
+export function cleanPastedHtml(html: string): string {
+  return clean(html, true);
+}
+
+/** Clean the editor's content after a drop, keeping the selection; false when there was nothing to clean. */
+export function cleanAfterDrop(editor: HTMLElement): boolean {
+  const cleaned = clean(editor.innerHTML, false);
+  if (cleaned === editor.innerHTML) return false;
+  const offsets = getSelectionOffsets(editor);
+  editor.innerHTML = cleaned;
+  if (offsets) setSelectionOffsets(editor, offsets);
+  return true;
 }
 
 const isList = (node: Node) => node.nodeName === "UL" || node.nodeName === "OL";

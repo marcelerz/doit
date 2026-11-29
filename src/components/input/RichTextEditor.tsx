@@ -10,7 +10,7 @@ import {
 } from "@/utils/richText/selection";
 import { applyMarkdownTrigger, setBlockType, type BlockType } from "@/utils/richText/blocks";
 import { tidyAfterNativeEdit } from "@/utils/richText/normalize";
-import { cleanPastedHtml, insertPastedHtml, insertPastedText } from "@/utils/richText/paste";
+import { cleanAfterDrop, cleanPastedHtml, insertPastedHtml, insertPastedText } from "@/utils/richText/paste";
 import { EditorHistory, changeKindOf, type ChangeKind, type HistoryState } from "@/utils/richText/history";
 import {
   codeEndingAtCaret,
@@ -820,6 +820,9 @@ export default function RichTextEditor({
               const native = e.nativeEvent as InputEvent;
               const inputType = native.inputType ?? "";
               if (inputType.startsWith("delete") && editorRef.current) tidyAfterNativeEdit(editorRef.current);
+              // A drop is left to the browser, so a move inside the editor
+              // stays a move; what it dropped in is cleaned as a paste is.
+              if (inputType === "insertFromDrop" && editorRef.current) cleanAfterDrop(editorRef.current);
               // The backtick shortcut, once the closing backtick is in.
               if (inputType === "insertText" && native.data === "`" && editorRef.current) {
                 const code = convertInlineCode(editorRef.current);
