@@ -22,7 +22,12 @@ import {
   convertToCheckboxList,
   convertToBlockquote,
   convertToHeader,
+  setBlockType,
+  isolateLine,
+  type BlockType,
 } from "../blocks";
+import { collectLines } from "../lines";
+import { editorWith as markupEditor, markup } from "@/__tests__/helpers/richTextMarkup";
 
 function editorWith(html: string): HTMLDivElement {
   const editor = document.createElement("div");
@@ -268,5 +273,93 @@ describe("convertToHeader", () => {
     convertToHeader(editor, 2, "", 3);
 
     expect(editor.querySelector("h2")?.textContent).toBe("Heading");
+  });
+});
+
+describe("setBlockType", () => {
+  const CHECK = (text: string) =>
+    `<li class="checkbox-item" data-checked="false"><input type="checkbox"><span>${text}</span></li>`;
+
+  const convert = (source: string, type: BlockType, options?: { start?: number }) => {
+    const editor = markupEditor(source);
+    expect(setBlockType(editor, type, options)).toBe(true);
+    return markup(editor);
+  };
+
+  it.each<[string, string, BlockType, string]>([
+    ["the caret's line", "<div>ite|m</div>", "bullet", "<ul><li>ite|m</li></ul>"],
+    ["the bare first line a browser leaves unwrapped", "Hel|lo<div>World</div>", "bullet", "<ul><li>Hel|lo</li></ul><div>World</div>"],
+    ["a line that starts with formatting, keeping it", "<div><b>Bo|ld</b> rest</div>", "h2", "<h2><b>Bo|ld</b> rest</h2>"],
+    ["a partly selected line, whole", "<div>keep {this} text</div>", "bullet", "<ul><li>keep {this} text</li></ul>"],
+    ["each selected line, one item each", "<div>o{ne</div><div>two</div><div>thr}ee</div>", "bullet", "<ul><li>o{ne</li><li>two</li><li>thr}ee</li></ul>"],
+    ["only the line of a block with <br> lines", "<div>first<br>sec|ond</div>", "bullet", "<div>first</div><ul><li>sec|ond</li></ul>"],
+    ["an empty line", "<div>|<br></div>", "checklist", `<ul class="checklist">${CHECK("|<br>")}</ul>`],
+    ["an empty editor", "|", "bullet", "<ul><li>|<br></li></ul>"],
+    ["the start of a line, not the end of the one above", "<div>one</div><div>|two</div>", "h1", "<div>one</div><h1>|two</h1>"],
+    ["not the line a selection ends at the very start of", "<div>{one</div><div>}two</div>", "bullet", "<ul><li>{one</li></ul><div>}two</div>"],
+  ])("converts %s", (_label, source, type, expected) => {
+    expect(convert(source, type)).toBe(expected);
+  });
+
+  it.each<[string, string, BlockType, string]>([
+    ["a bullet item back to a paragraph", "<ul><li>it|em</li></ul>", "bullet", "<div>it|em</div>"],
+    ["a heading of the same level", "<h1>Ti|tle</h1>", "h1", "<div>Ti|tle</div>"],
+    ["a one-line legacy quote", "<blockquote>quo|ted</blockquote>", "quote", "<div>quo|ted</div>"],
+    ["one line of a quote, splitting it", "<blockquote><div>a</div><div>b|</div><div>c</div></blockquote>", "quote", "<blockquote><div>a</div></blockquote><div>b|</div><blockquote><div>c</div></blockquote>"],
+    ["a nested item, whose followers move up rather than dangle", "<ul><li>A<ul><li>a1</li><li>a2|</li><li>a3</li></ul></li><li>B</li></ul>", "bullet", "<ul><li>A<ul><li>a1</li></ul></li></ul><div>a2|</div><ul><li>a3</li><li>B</li></ul>"],
+  ])("toggles off %s", (_label, source, type, expected) => {
+    expect(convert(source, type)).toBe(expected);
+  });
+
+  it.each<[string, string, BlockType, string]>([
+    ["bullets to numbers", "<ul><li>it|em</li></ul>", "ordered", "<ol><li>it|em</li></ol>"],
+    ["bullets to a checklist", "<ul><li>it|em</li></ul>", "checklist", `<ul class="checklist">${CHECK("it|em")}</ul>`],
+    ["a checklist to bullets", `<ul class="checklist">${CHECK("it|em")}</ul>`, "bullet", "<ul><li>it|em</li></ul>"],
+    ["only the selected item, splitting its list", "<ul><li>a</li><li>b|</li><li>c</li></ul>", "ordered", "<ul><li>a</li></ul><ol><li>b|</li></ol><ul><li>c</li></ul>"],
+    ["a nested item, keeping it nested", "<ul><li>a<ul><li>b|</li></ul></li></ul>", "ordered", "<ul><li>a<ol><li>b|</li></ol></li></ul>"],
+    ["an item with a nested list, leaving the nested list as it was", "<ul><li>a|<ul><li>b</li></ul></li></ul>", "checklist", `<ul class="checklist"><li class="checkbox-item" data-checked="false"><input type="checkbox"><span>a|</span><ul><li>b</li></ul></li></ul>`],
+  ])("switches %s", (_label, source, type, expected) => {
+    expect(convert(source, type)).toBe(expected);
+  });
+
+  it.each<[string, string, BlockType, string]>([
+    ["takes an item out of its list for a heading", "<ul><li>a</li><li>b|</li><li>c</li></ul>", "h1", "<ul><li>a</li></ul><h1>b|</h1><ul><li>c</li></ul>"],
+    ["changes a heading's level", "<h1>T|</h1>", "h2", "<h2>T|</h2>"],
+    ["puts several lines in one quote, a div per line", "<div>{a</div><div>b}</div>", "quote", "<blockquote><div>{a</div><div>b}</div></blockquote>"],
+    ["joins a list right above", "<ul><li>a</li></ul><div>b|</div>", "bullet", "<ul><li>a</li><li>b|</li></ul>"],
+    ["joins lists on both sides", "<ul><li>a</li></ul><div>b|</div><ul><li>c</li></ul>", "bullet", "<ul><li>a</li><li>b|</li><li>c</li></ul>"],
+    ["does not join a list of another kind", "<ol><li>a</li></ol><div>b|</div>", "bullet", "<ol><li>a</li></ol><ul><li>b|</li></ul>"],
+    ["joins a quote right above, legacy markup included", "<blockquote>a</blockquote><div>b|</div>", "quote", "<blockquote><div>a</div><div>b|</div></blockquote>"],
+    ["makes a paragraph and an item one list", "<div>{a</div><ul><li>b}</li></ul>", "bullet", "<ul><li>{a</li><li>b}</li></ul>"],
+    ["takes quote lines out into a list", "<blockquote><div>{a</div><div>b}</div></blockquote>", "bullet", "<ul><li>{a</li><li>b}</li></ul>"],
+    ["takes one <br> line out of a legacy quote", "<blockquote>a<br>b|</blockquote>", "quote", "<blockquote>a</blockquote><div>b|</div>"],
+    ["takes a checklist item out, leaving its checkbox behind", `<ul class="checklist">${CHECK("a")}${CHECK("b|")}</ul>`, "h3", `<ul class="checklist">${CHECK("a")}</ul><h3>b|</h3>`],
+  ])("%s", (_label, source, type, expected) => {
+    expect(convert(source, type)).toBe(expected);
+  });
+
+  it("starts a numbered list at the number given", () => {
+    expect(convert("<div>x|</div>", "ordered", { start: 3 })).toBe('<ol start="3"><li>x|</li></ol>');
+  });
+
+  it("does nothing when the selection is not in the editor", () => {
+    const editor = markupEditor("<div>mine</div>");
+    markupEditor("<div>the|irs</div>");
+
+    expect(setBlockType(editor, "bullet")).toBe(false);
+    expect(editor.innerHTML).toBe("<div>mine</div>");
+  });
+});
+
+describe("isolateLine", () => {
+  it("moves a line's nodes, not a copy of its text", () => {
+    const editor = markupEditor("<ul><li><b>bo|ld</b> tail</li></ul>");
+    const bold = editor.querySelector("b")!;
+    const line = collectLines(editor)[0];
+
+    const div = isolateLine(editor, line);
+
+    expect(div.querySelector("b")).toBe(bold);
+    expect(editor.innerHTML).toBe("<div><b>bold</b> tail</div>");
   });
 });
