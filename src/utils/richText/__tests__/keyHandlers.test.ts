@@ -14,9 +14,7 @@
 import {
   synchronizeCheckboxState,
   handleEnter,
-  handleListBackspace,
-  handleBlockquoteBackspace,
-  handleHeaderBackspace,
+  handleBackspace,
   handleListIndent,
   toggleCheckbox,
   toggleCheckboxInHtml,
@@ -54,9 +52,7 @@ describe("handlers decline what is not theirs", () => {
     const editor = editorWith("<ul><li>a</li></ul>");
 
     expect(handleEnter(editor)).toBe(false);
-    expect(handleListBackspace(editor)).toBe(false);
-    expect(handleBlockquoteBackspace(editor)).toBe(false);
-    expect(handleHeaderBackspace(editor)).toBe(false);
+    expect(handleBackspace(editor)).toBe(false);
     expect(handleListIndent(editor, true)).toBe(false);
   });
 
@@ -65,15 +61,10 @@ describe("handlers decline what is not theirs", () => {
     caretIn(editor, "div", 0);
 
     expect(handleEnter(editor)).toBe(false);
-    expect(handleListBackspace(editor)).toBe(false);
+    expect(handleBackspace(editor)).toBe(false);
     expect(handleListIndent(editor, true)).toBe(false);
   });
 
-  it("the blockquote and header handlers decline a caret in a list", () => {
-    const editor = editorWith("<ul><li>a</li></ul>");
-    caretIn(editor, "li", 0);
-
-  });
 });
 
 describe("handleEnter", () => {
@@ -132,118 +123,91 @@ describe("handleEnter", () => {
   });
 });
 
-describe("handleListBackspace", () => {
-  it("does nothing when the caret is not at the start", () => {
-    const editor = editorWith("<ul><li>item</li></ul>");
-    caretIn(editor, "li", 2);
+describe("handleBackspace", () => {
+  const CHECK = (text: string) =>
+    `<li class="checkbox-item" data-checked="false"><input type="checkbox"><span>${text}</span></li>`;
+  const backspace = (source: string) => {
+    const editor = markupEditor(source);
+    expect(handleBackspace(editor)).toBe(true);
+    return markup(editor);
+  };
 
-    expect(handleListBackspace(editor)).toBe(false);
+  it.each([
+    ["the only item becomes a paragraph", "<ul><li>|item</li></ul>", "<div>|item</div>"],
+    ["a later item becomes a paragraph where it was, not above the list", "<ul><li>a</li><li>|b</li><li>c</li></ul>", "<ul><li>a</li></ul><div>|b</div><ul><li>c</li></ul>"],
+    ["an empty last item becomes the line after the list", "<ul><li>a</li><li>|<br></li></ul>", "<ul><li>a</li></ul><div>|<br></div>"],
+    ["a nested item steps out one level", "<ul><li>a<ul><li>|b</li></ul></li></ul>", "<ul><li>a</li><li>|b</li></ul>"],
+    ["a checklist item leaves its checkbox behind", `<ul class="checklist">${CHECK("|task")}</ul>`, "<div>|task</div>"],
+    ["a heading becomes a paragraph", "<h2>|Title</h2>", "<div>|Title</div>"],
+    ["a one-line quote becomes a paragraph", "<blockquote>|quoted</blockquote>", "<div>|quoted</div>"],
+    ["the first line of a quote leaves it; the rest stay quoted", "<blockquote><div>|one</div><div>two</div></blockquote>", "<div>|one</div><blockquote><div>two</div></blockquote>"],
+  ])("at the start of a line: %s", (_label, source, expected) => {
+    expect(backspace(source)).toBe(expected);
   });
 
-  it("unwraps a one-item list back to a paragraph, keeping the text", () => {
-    const editor = editorWith("<ul><li>item</li></ul>");
-    caretIn(editor, "li", 0);
+  it.each([
+    ["mid-line", "<ul><li>it|em</li></ul>"],
+    ["at the start of a plain paragraph", "<div>a</div><div>|b</div>"],
+    ["at the start of a later quote line, which joins the line above", "<blockquote><div>one</div><div>|two</div></blockquote>"],
+    ["with a selection, so the selection is what gets deleted", "<h1>{Head</h1><ul><li>item}</li></ul>"],
+  ])("leaves the browser to it %s", (_label, source) => {
+    const editor = markupEditor(source);
 
-    expect(handleListBackspace(editor)).toBe(true);
-    expect(editor.querySelector("ul")).toBeNull();
-    expect(editor.textContent).toBe("item");
-  });
-
-  it("lifts one item out and leaves the rest of the list", () => {
-    const editor = editorWith("<ul><li>one</li><li>two</li></ul>");
-    caretIn(editor, "li:last-child", 0);
-
-    expect(handleListBackspace(editor)).toBe(true);
-    expect(editor.querySelectorAll("li")).toHaveLength(1);
-    expect(editor.textContent).toContain("two");
-  });
-
-  it("reads a checkbox item's span for the text it carries out", () => {
-    const editor = editorWith("<ul class='checklist'></ul>");
-    editor.querySelector("ul")!.appendChild(createCheckboxListItem("task"));
-    caretIn(editor, "li span", 0);
-
-    expect(handleListBackspace(editor)).toBe(true);
-    // Not "task" plus whatever the input contributes.
-    expect(editor.textContent).toBe("task");
-  });
-});
-
-describe("handleBlockquoteBackspace", () => {
-  it("Backspace at the start unwraps the blockquote", () => {
-    const editor = editorWith("<blockquote>quoted</blockquote>");
-    caretIn(editor, "blockquote", 0);
-
-    expect(handleBlockquoteBackspace(editor)).toBe(true);
-    expect(editor.querySelector("blockquote")).toBeNull();
-    expect(editor.textContent).toBe("quoted");
-  });
-
-  it("Backspace mid-line is left to the browser", () => {
-    const editor = editorWith("<blockquote>quoted</blockquote>");
-    caretIn(editor, "blockquote", 3);
-
-    expect(handleBlockquoteBackspace(editor)).toBe(false);
-    expect(editor.querySelector("blockquote")).not.toBeNull();
-  });
-});
-
-describe("handleHeaderBackspace", () => {
-  it("Backspace at the start unwraps the heading, keeping the text", () => {
-    const editor = editorWith("<h2>Title</h2>");
-    caretIn(editor, "h2", 0);
-
-    expect(handleHeaderBackspace(editor)).toBe(true);
-    expect(editor.querySelector("h2")).toBeNull();
-    expect(editor.textContent).toBe("Title");
-  });
-
-  it("Backspace mid-line is left to the browser", () => {
-    const editor = editorWith("<h2>Title</h2>");
-    caretIn(editor, "h2", 2);
-
-    expect(handleHeaderBackspace(editor)).toBe(false);
+    expect(handleBackspace(editor)).toBe(false);
+    expect(markup(editor)).toBe(source);
   });
 });
 
 describe("handleListIndent", () => {
-  it("refuses to indent the first item, but still consumes Tab", () => {
-    const editor = editorWith("<ul><li>only</li></ul>");
-    caretIn(editor, "li", 0);
+  const indent = (source: string, inward: boolean) => {
+    const editor = markupEditor(source);
+    const handled = handleListIndent(editor, inward);
+    return { handled, result: markup(editor) };
+  };
 
-    // There is nothing to nest under, but returning false would let Tab move
-    // focus out of the editor entirely.
-    expect(handleListIndent(editor, true)).toBe(true);
-    expect(editor.querySelectorAll("ul")).toHaveLength(1);
+  it("nests an item under its previous sibling, keeping the caret where it was", () => {
+    expect(indent("<ul><li>one</li><li>tw|o</li></ul>", true)).toEqual({
+      handled: true,
+      result: "<ul><li>one<ul><li>tw|o</li></ul></li></ul>",
+    });
   });
 
-  it("nests an item under its previous sibling", () => {
-    const editor = editorWith("<ul><li>one</li><li>two</li></ul>");
-    caretIn(editor, "li:last-child", 0);
+  it("indents every selected item and keeps the selection", () => {
+    expect(indent("<ul><li>a</li><li>{b</li><li>c}</li></ul>", true).result).toBe(
+      "<ul><li>a<ul><li>{b</li><li>c}</li></ul></li></ul>",
+    );
+  });
 
-    expect(handleListIndent(editor, true)).toBe(true);
-    expect(editor.querySelector("ul > li > ul > li")?.textContent).toBe("two");
+  it("refuses to indent the first item, but still consumes Tab", () => {
+    // There is nothing to nest under, but returning false would let Tab move
+    // focus out of the editor entirely.
+    expect(indent("<ul><li>on|ly</li></ul>", true)).toEqual({ handled: true, result: "<ul><li>on|ly</li></ul>" });
   });
 
   it("stops nesting at three levels", () => {
-    const editor = editorWith(
-      "<ul><li>a<ul><li>b<ul><li>c</li><li id='deep'>d</li></ul></li></ul></li></ul>",
-    );
-    caretIn(editor, "#deep", 0);
-
-    expect(handleListIndent(editor, true)).toBe(true);
-    // Still where it was: a fourth level would be unreadable and the outdent
-    // path has no way back from it.
-    expect(editor.querySelector("#deep")?.parentElement?.parentElement?.id).toBe("");
-    expect(editor.querySelectorAll("#deep ul")).toHaveLength(0);
+    // A fourth level would be unreadable and the outdent path has no way back from it.
+    const source = "<ul><li>a<ul><li>b<ul><li>c</li><li>|d</li></ul></li></ul></li></ul>";
+    expect(indent(source, true)).toEqual({ handled: true, result: source });
   });
 
-  it("outdents back out of a nested list", () => {
-    const editor = editorWith("<ul><li>one<ul><li id='inner'>two</li></ul></li></ul>");
-    caretIn(editor, "#inner", 0);
+  it("outdents back out of a nested list, keeping the caret", () => {
+    expect(indent("<ul><li>one<ul><li>tw|o</li></ul></li></ul>", false).result).toBe("<ul><li>one</li><li>tw|o</li></ul>");
+  });
 
-    expect(handleListIndent(editor, false)).toBe(true);
-    expect(editor.querySelector("ul > ul")).toBeNull();
+  it("keeps the reading order when outdenting from the middle: the followers nest under the moved item", () => {
+    expect(indent("<ul><li>A<ul><li>a1</li><li>a|2</li><li>a3</li></ul></li><li>B</li></ul>", false).result).toBe(
+      "<ul><li>A<ul><li>a1</li></ul></li><li>a|2<ul><li>a3</li></ul></li><li>B</li></ul>",
+    );
+  });
+
+  it("outdents every selected item, in order", () => {
+    expect(indent("<ul><li>A<ul><li>{a1</li><li>a2}</li></ul></li></ul>", false).result).toBe(
+      "<ul><li>A</li><li>{a1</li><li>a2}</li></ul>",
+    );
+  });
+
+  it("declines outside a list, so Tab can move focus on", () => {
+    expect(indent("<div>pl|ain</div>", true)).toEqual({ handled: false, result: "<div>pl|ain</div>" });
   });
 });
 
@@ -380,7 +344,7 @@ describe("unwrapping keeps inline formatting", () => {
     const editor = editorWith("<ul><li><b>Bold</b> tail</li></ul>");
     caretIn(editor, "li b", 0);
 
-    expect(handleListBackspace(editor)).toBe(true);
+    expect(handleBackspace(editor)).toBe(true);
     expect(editor.innerHTML).toBe("<div><b>Bold</b> tail</div>");
   });
 
@@ -388,7 +352,7 @@ describe("unwrapping keeps inline formatting", () => {
     const editor = editorWith('<blockquote><a href="https://x.test/">link</a> after</blockquote>');
     caretIn(editor, "blockquote a", 0);
 
-    expect(handleBlockquoteBackspace(editor)).toBe(true);
+    expect(handleBackspace(editor)).toBe(true);
     expect(editor.querySelector("a")?.getAttribute("href")).toBe("https://x.test/");
     expect(editor.querySelector("blockquote")).toBeNull();
   });
@@ -397,7 +361,7 @@ describe("unwrapping keeps inline formatting", () => {
     const editor = editorWith("<h2><code>npm</code> run</h2>");
     caretIn(editor, "h2 code", 0);
 
-    expect(handleHeaderBackspace(editor)).toBe(true);
+    expect(handleBackspace(editor)).toBe(true);
     expect(editor.innerHTML).toBe("<div><code>npm</code> run</div>");
   });
 
@@ -407,7 +371,7 @@ describe("unwrapping keeps inline formatting", () => {
     );
     caretIn(editor, "li span b", 0);
 
-    expect(handleListBackspace(editor)).toBe(true);
+    expect(handleBackspace(editor)).toBe(true);
     expect(editor.querySelector("input")).toBeNull();
     expect(editor.innerHTML).toBe("<div><b>task</b></div>");
   });
@@ -416,7 +380,7 @@ describe("unwrapping keeps inline formatting", () => {
     const editor = editorWith("<ul><li><b>Bold</b> tail</li></ul>");
     caretIn(editor, "li b", 0);
 
-    handleListBackspace(editor);
+    handleBackspace(editor);
 
     const range = window.getSelection()!.getRangeAt(0);
     expect(range.startContainer.textContent).toBe("Bold");
@@ -432,7 +396,7 @@ describe("unwrapping keeps inline formatting", () => {
     selection.removeAllRanges();
     selection.addRange(range);
 
-    expect(handleHeaderBackspace(editor)).toBe(true);
+    expect(handleBackspace(editor)).toBe(true);
     expect(editor.innerHTML).toBe("<div><br></div>");
   });
 });

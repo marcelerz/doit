@@ -11,13 +11,12 @@ import {
   insertTextAtCaret,
 } from "@/utils/richText/selection";
 import { applyMarkdownTrigger, setBlockType, type BlockType } from "@/utils/richText/blocks";
+import { tidyAfterNativeEdit } from "@/utils/richText/normalize";
 import {
   handleEnter,
   deleteSelection,
   insertLineBreak,
-  handleListBackspace,
-  handleBlockquoteBackspace,
-  handleHeaderBackspace,
+  handleBackspace,
   handleListIndent,
   convertInlineCode,
   toggleCheckbox,
@@ -754,7 +753,13 @@ export default function RichTextEditor({
                 : insertTextAtCaret(editor, text);
               if (inserted) emitChange();
             }}
-            onInput={() => emitChange()}
+            onInput={(e) => {
+              // After the browser's own delete: unwrap the styled spans it adds
+              // when blocks join, and repair a checklist item it broke.
+              const inputType = (e.nativeEvent as InputEvent).inputType ?? "";
+              if (inputType.startsWith("delete") && editorRef.current) tidyAfterNativeEdit(editorRef.current);
+              emitChange();
+            }}
             onBlur={(e) => {
               // Commit now rather than on the debounce: a modal can close
               // before 150ms is up, and the content has to be saved first.
@@ -834,11 +839,7 @@ export default function RichTextEditor({
 
             // Handle Backspace at start of structured elements
             if (e.key === "Backspace" && editorRef.current) {
-              const handled =
-                handleListBackspace(editorRef.current) ||
-                handleBlockquoteBackspace(editorRef.current) ||
-                handleHeaderBackspace(editorRef.current);
-              if (handled) {
+              if (handleBackspace(editorRef.current)) {
                 e.preventDefault();
                 emitChange();
                 return;

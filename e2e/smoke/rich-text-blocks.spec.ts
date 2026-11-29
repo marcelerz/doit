@@ -215,4 +215,100 @@ test.describe("Rich text: blocks", () => {
       await expect(comment).toHaveText("");
     });
   });
+
+  test.describe("Backspace, Delete and Tab", () => {
+    test("Backspace at the start of an item makes it a paragraph where it is", async ({ page, todoApp }) => {
+      const body = await openNoteBody(page, todoApp);
+      await setEditorMarkup(body, "<ul><li>a</li><li>|b</li><li>c</li></ul>");
+
+      await page.keyboard.press("Backspace");
+
+      expect(await editorMarkup(body)).toBe("<ul><li>a</li></ul><div>|b</div><ul><li>c</li></ul>");
+    });
+
+    test("select-all and Backspace deletes everything", async ({ page, todoApp }) => {
+      const body = await openNoteBody(page, todoApp);
+      await page.keyboard.type("# Heading", { delay: 15 });
+      await page.keyboard.press("Enter");
+      await page.keyboard.type("- item", { delay: 15 });
+
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.press("Backspace");
+
+      await expect(body).toHaveText("");
+    });
+
+    test("joining a paragraph into a heading stores no styled span", async ({ page, todoApp }) => {
+      const body = await openNoteBody(page, todoApp);
+      await setEditorMarkup(body, "<h1>Head</h1><div>|para</div>");
+
+      await page.keyboard.press("Backspace");
+
+      expect(await editorMarkup(body)).toBe("<h1>Head|para</h1>");
+    });
+
+    test("deleting across a checklist leaves a whole item that typing goes into", async ({ page, todoApp }) => {
+      const body = await openNoteBody(page, todoApp);
+      await page.keyboard.type("[] one", { delay: 15 });
+      await page.keyboard.press("Enter");
+      await page.keyboard.type("two", { delay: 15 });
+
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.press("Backspace");
+      await page.keyboard.type("new", { delay: 15 });
+
+      // Whether an empty item survives the delete is the browser's call; a
+      // checklist item without its checkbox or span is not.
+      await expect(body.locator("li.checkbox-item:not(:has(> input[type=checkbox]))")).toHaveCount(0);
+      await expect(body.locator("li.checkbox-item:not(:has(> span))")).toHaveCount(0);
+      await expect(body).toHaveText("new");
+    });
+
+    test("Tab and Shift+Tab keep the caret where it was", async ({ page, todoApp }) => {
+      const body = await openNoteBody(page, todoApp);
+      await page.keyboard.type("- a", { delay: 15 });
+      await page.keyboard.press("Enter");
+      await page.keyboard.type("bcd", { delay: 15 });
+      await page.keyboard.press("ArrowLeft");
+
+      await page.keyboard.press("Tab");
+      await page.keyboard.type("X");
+      expect(await editorMarkup(body)).toBe("<ul><li>a<ul><li>bcX|d</li></ul></li></ul>");
+
+      await page.keyboard.press("Shift+Tab");
+      await page.keyboard.type("Y");
+      expect(await editorMarkup(body)).toBe("<ul><li>a</li><li>bcXY|d</li></ul>");
+    });
+
+    test("Tab indents every selected item", async ({ page, todoApp }) => {
+      const body = await openNoteBody(page, todoApp);
+      await setEditorMarkup(body, "<ul><li>a</li><li>{b</li><li>c}</li></ul>");
+
+      await page.keyboard.press("Tab");
+
+      expect(await editorMarkup(body)).toBe("<ul><li>a<ul><li>{b</li><li>c}</li></ul></li></ul>");
+    });
+
+    test("outdenting from the middle of a sub-list keeps the reading order", async ({ page, todoApp }) => {
+      const body = await openNoteBody(page, todoApp);
+      await setEditorMarkup(body, "<ul><li>A<ul><li>a1</li><li>a|2</li><li>a3</li></ul></li><li>B</li></ul>");
+
+      await page.keyboard.press("Shift+Tab");
+
+      await expect(body.locator("li")).toHaveText([/^Aa1$/, "a1", /^a2a3$/, "a3", "B"]);
+    });
+
+    test("a nested checklist sits on its own row under its item", async ({ page, todoApp }) => {
+      const body = await openNoteBody(page, todoApp);
+      await setEditorMarkup(
+        body,
+        '<ul class="checklist"><li class="checkbox-item" data-checked="false"><input type="checkbox"><span>parent|</span><ul class="checklist"><li class="checkbox-item" data-checked="false"><input type="checkbox"><span>child</span></li></ul></li></ul>',
+      );
+
+      const parent = await body.locator("li > span").first().boundingBox();
+      const child = await body.locator("li li > span").boundingBox();
+
+      expect(child!.y).toBeGreaterThanOrEqual(parent!.y + parent!.height - 1);
+    });
+  });
 });

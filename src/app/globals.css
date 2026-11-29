@@ -241,8 +241,22 @@ body {
 [contenteditable] .checkbox-item,
 .rich-text-content .checkbox-item {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: 0.5rem;
+}
+[contenteditable] .checkbox-item > span,
+.rich-text-content .checkbox-item > span {
+  flex: 1 1 0%;
+  min-width: 0;
+}
+/* A nested list goes on its own row under the item (the list padding indents
+   it); as a flex item it used to sit on the item's own row. */
+[contenteditable] .checkbox-item > ul,
+[contenteditable] .checkbox-item > ol,
+.rich-text-content .checkbox-item > ul,
+.rich-text-content .checkbox-item > ol {
+  flex-basis: 100%;
 }
 [contenteditable] .checkbox-item input[type="checkbox"],
 .rich-text-content .checkbox-item input[type="checkbox"] {

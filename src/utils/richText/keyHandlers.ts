@@ -10,9 +10,6 @@
 import {
   getValidatedSelection,
   ensureEditable,
-  getCurrentBlock,
-  isCursorAtBlockStart,
-  placeCaretAtStart,
   getRangeIn,
   getSelectionOffsets,
   setSelectionOffsets,
@@ -26,6 +23,7 @@ import {
   isListKind,
   isolateLine,
   lineTypeOf,
+  linesInSelection,
   normalizeQuoteLines,
 } from "./blocks";
 import { collectLines, type Line } from "./lines";
@@ -238,165 +236,135 @@ export function handleEnter(editor: HTMLDivElement): boolean {
  * around them. Backspacing out of "<b>Bold</b> tail" gave back "Bold tail" with
  * the bold gone, and the same for links, code spans and italics.
  */
-function unwrapToBlock(source: Element | null): HTMLDivElement {
+function unwrapToBlock(source: Element): HTMLDivElement {
   const block = document.createElement("div");
-  while (source?.firstChild) {
+  while (source.firstChild) {
     block.appendChild(source.firstChild);
   }
   ensureEditable(block);
+  source.replaceWith(block);
   return block;
 }
 
-// Handle Backspace at the start of a list item
-export function handleListBackspace(editor: HTMLDivElement): boolean {
-  if (!isCursorAtBlockStart(editor)) return false;
+/**
+ * What Backspace does at the start of a list item, heading or quote line.
+ * False means the browser handles it: mid-line, a plain line, or any
+ * selection -- the selection is what Backspace deletes.
+ *
+ * - A list item becomes a paragraph where it is, splitting its list; a
+ *   nested item steps out one level instead. It used to be moved above the
+ *   whole list, so Backspace in the middle of a list reordered the text.
+ * - A heading becomes a paragraph, keeping its formatting.
+ * - The first line of a quote leaves it, and the other lines stay quoted. A
+ *   later line is left to join the line above, as in any block.
+ *
+ * With a selection it used to unwrap the block the selection started in and
+ * delete nothing, so select-all and Backspace left everything in place.
+ */
+export function handleBackspace(editor: HTMLDivElement): boolean {
+  const found = caretAt(editor);
+  if (!found || found.offset !== found.base) return false;
+  const { line, offset } = found;
+  const type = lineTypeOf(line, editor);
 
-  const block = getCurrentBlock(editor);
-  if (!block) return false;
-
-  const li = block.tagName === "LI" ? block as HTMLLIElement : block.closest("li");
-  if (!li) return false;
-
-  const list = li.parentElement;
-  if (!list || (list.tagName !== "UL" && list.tagName !== "OL")) return false;
-
-  const validated = getValidatedSelection(editor);
-  if (!validated) return false;
-
-  // A checkbox item keeps its text in the span beside the input, and the input
-  // itself has no business surviving the unwrap.
-  const p = unwrapToBlock(li.classList.contains("checkbox-item") ? li.querySelector("span") : li);
-
-  // If this is the only item, replace the list
-  if (list.children.length === 1) {
-    list.replaceWith(p);
-  } else {
-    // Insert before the list and remove the item
-    li.remove();
-    list.insertAdjacentElement("beforebegin", p);
+  if (isListKind(type)) {
+    if (getListNestingLevel(line.block) > 0) {
+      handleListIndent(editor, false);
+    } else {
+      isolateLine(editor, line);
+    }
+    caretTo(editor, offset);
+    return true;
   }
 
-  placeCaretAtStart(p);
-  return true;
+  if (/^h[1-4]$/.test(type)) {
+    unwrapToBlock(line.block);
+    caretTo(editor, offset);
+    return true;
+  }
+
+  if (type === "quote") {
+    const quote = line.block.closest("blockquote")!;
+    const first = collectLines(quote as HTMLElement)[0];
+    if (!first || first.texts[0] !== line.texts[0] || first.block !== line.block) return false;
+    isolateLine(editor, line);
+    caretTo(editor, offset);
+    return true;
+  }
+
+  return false;
 }
 
-// Handle Backspace at the start of a blockquote
-export function handleBlockquoteBackspace(editor: HTMLDivElement): boolean {
-  if (!isCursorAtBlockStart(editor)) return false;
+const MAX_NESTING = 2;
 
-  const block = getCurrentBlock(editor);
-  if (!block) return false;
-
-  const blockquote = block.tagName === "BLOCKQUOTE" ? block : block.closest("blockquote");
-  if (!blockquote) return false;
-
-  const validated = getValidatedSelection(editor);
-  if (!validated) return false;
-
-  const p = unwrapToBlock(blockquote);
-  blockquote.replaceWith(p);
-
-  placeCaretAtStart(p);
-  return true;
+/** The list items the caret or selection touches, outermost order kept. */
+function selectedItems(editor: HTMLElement): HTMLLIElement[] {
+  const offsets = getSelectionOffsets(editor);
+  if (!offsets) return [];
+  return linesInSelection(collectLines(editor), offsets)
+    .map((line) => line.block)
+    .filter((block): block is HTMLLIElement => block.tagName === "LI");
 }
 
-// Handle Backspace at the start of a header
-export function handleHeaderBackspace(editor: HTMLDivElement): boolean {
-  if (!isCursorAtBlockStart(editor)) return false;
-
-  const block = getCurrentBlock(editor);
-  if (!block) return false;
-
-  const headerTags = ["H1", "H2", "H3", "H4"];
-  if (!headerTags.includes(block.tagName)) return false;
-
-  const validated = getValidatedSelection(editor);
-  if (!validated) return false;
-
-  const p = unwrapToBlock(block);
-  block.replaceWith(p);
-
-  placeCaretAtStart(p);
-  return true;
+/** Move an item under its previous sibling, into the sub-list there. */
+function indentItem(li: HTMLLIElement): void {
+  const list = li.parentElement!;
+  const previous = li.previousElementSibling;
+  if (!previous || getListNestingLevel(li) >= MAX_NESTING) return;
+  const tag = list.tagName;
+  let nested = Array.from(previous.children).reverse().find((child) => child.tagName === tag) as HTMLElement | undefined;
+  if (!nested) {
+    nested = document.createElement(tag);
+    if (list.classList.contains("checklist")) nested.className = "checklist";
+    previous.appendChild(nested);
+  }
+  nested.appendChild(li);
 }
 
-// Handle Tab for list indentation
+/**
+ * Move an item out of its sub-list to just after the item that held it. The
+ * items that followed it in the sub-list nest under it, so the reading order
+ * stays as it was; they used to end up above it.
+ */
+function outdentItem(li: HTMLLIElement): void {
+  const list = li.parentElement!;
+  const holder = list.parentElement;
+  if (!holder || holder.tagName !== "LI" || !holder.parentElement) return;
+
+  const followers: Element[] = [];
+  for (let next = li.nextElementSibling; next; next = next.nextElementSibling) followers.push(next);
+  if (followers.length > 0) {
+    let nested = Array.from(li.children).reverse().find((child) => child.tagName === list.tagName) as HTMLElement | undefined;
+    if (!nested) {
+      nested = list.cloneNode(false) as HTMLElement;
+      li.appendChild(nested);
+    }
+    for (const follower of followers) nested.appendChild(follower);
+  }
+  holder.after(li);
+  if (list.children.length === 0) list.remove();
+}
+
+/**
+ * Tab and Shift+Tab in a list: indent or outdent every selected item, keeping
+ * the selection where it was. Returns false outside a list, so Tab can move
+ * focus on; inside one it consumes Tab even when there is nothing to move.
+ *
+ * The caret used to jump to the start of the item, so the next character
+ * landed in front of its text, and Tab over several items moved only one.
+ */
 export function handleListIndent(editor: HTMLDivElement, indent: boolean): boolean {
-  const block = getCurrentBlock(editor);
-  if (!block) return false;
-
-  const li = block.tagName === "LI" ? block as HTMLLIElement : block.closest("li");
-  if (!li) return false;
-
-  const list = li.parentElement;
-  if (!list || (list.tagName !== "UL" && list.tagName !== "OL")) return false;
-
-  const validated = getValidatedSelection(editor);
-  if (!validated) return false;
+  const items = selectedItems(editor);
+  if (items.length === 0) return false;
+  const offsets = getSelectionOffsets(editor)!;
 
   if (indent) {
-    // Check nesting level (max 3 levels)
-    const currentLevel = getListNestingLevel(li);
-    if (currentLevel >= 2) return true; // Already at max depth
-
-    // Get the previous sibling
-    const prevSibling = li.previousElementSibling;
-    if (!prevSibling) return true; // Can't indent first item
-
-    // Create a new nested list inside the previous sibling
-    let nestedList = prevSibling.querySelector(`:scope > ${list.tagName.toLowerCase()}`);
-    if (!nestedList) {
-      nestedList = document.createElement(list.tagName);
-      if (list.classList.contains("checklist")) {
-        nestedList.className = "checklist";
-      }
-      prevSibling.appendChild(nestedList);
-    }
-
-    // Move current item to nested list
-    nestedList.appendChild(li);
+    for (const li of items) indentItem(li);
   } else {
-    // Outdent: move item up one level
-    const parentList = list.parentElement;
-    if (!parentList) return true;
-
-    const grandparentLi = parentList.tagName === "LI" ? parentList : parentList.closest("li");
-    if (!grandparentLi) return true; // Already at top level
-
-    const grandparentList = grandparentLi.parentElement;
-    if (!grandparentList) return true;
-
-    // Insert after the grandparent li
-    grandparentList.insertBefore(li, grandparentLi.nextSibling);
-
-    // Remove empty nested list
-    if (list.children.length === 0) {
-      list.remove();
-    }
+    for (const li of items) outdentItem(li);
   }
 
-  // Restore cursor position - re-acquire selection after DOM mutation
-  const freshSelection = window.getSelection();
-  if (!freshSelection) return true;
-
-  const newRange = document.createRange();
-  if (li.classList.contains("checkbox-item")) {
-    const span = li.querySelector("span");
-    if (span?.firstChild) {
-      newRange.setStart(span.firstChild, 0);
-    } else if (span) {
-      newRange.setStart(span, 0);
-    } else {
-      newRange.setStart(li, li.childNodes.length);
-    }
-  } else if (li.firstChild) {
-    newRange.setStart(li.firstChild, 0);
-  } else {
-    newRange.setStart(li, 0);
-  }
-  newRange.collapse(true);
-  freshSelection.removeAllRanges();
-  freshSelection.addRange(newRange);
+  setSelectionOffsets(editor, offsets);
   return true;
 }
 

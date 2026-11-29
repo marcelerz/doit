@@ -12,7 +12,6 @@
  */
 
 import {
-  isListItemEmpty,
   getListNestingLevel,
   createBulletListItem,
   createCheckboxListItem,
@@ -35,36 +34,6 @@ function editorWith(html: string): HTMLDivElement {
 afterEach(() => {
   document.body.innerHTML = "";
   window.getSelection()?.removeAllRanges();
-});
-
-describe("isListItemEmpty", () => {
-  it("treats whitespace as empty", () => {
-    const li = document.createElement("li");
-    li.textContent = "   ";
-    expect(isListItemEmpty(li)).toBe(true);
-  });
-
-  it("treats text as not empty", () => {
-    const li = document.createElement("li");
-    li.textContent = "item";
-    expect(isListItemEmpty(li)).toBe(false);
-  });
-
-  it("reads a checkbox item's span, not its whole text", () => {
-    // The <input> contributes no text, but a naive textContent read on a
-    // checkbox item would still have to skip it -- so the branch exists.
-    const li = createCheckboxListItem("", false);
-    expect(isListItemEmpty(li)).toBe(true);
-
-    const filled = createCheckboxListItem("task", false);
-    expect(isListItemEmpty(filled)).toBe(false);
-  });
-
-  it("treats a checkbox item with no span as empty", () => {
-    const li = document.createElement("li");
-    li.className = "checkbox-item";
-    expect(isListItemEmpty(li)).toBe(true);
-  });
 });
 
 describe("getListNestingLevel", () => {

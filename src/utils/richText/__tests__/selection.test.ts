@@ -15,8 +15,6 @@ import {
   getValidatedSelection,
   isRangeValid,
   ensureEditable,
-  getCurrentBlock,
-  isCursorAtBlockStart,
   getSelectionOffsets,
   setSelectionOffsets,
   getRangeIn,
@@ -144,57 +142,6 @@ describe("ensureEditable", () => {
 
     expect(element.childNodes).toHaveLength(1);
     expect(element.firstChild?.nodeName).toBe("SPAN");
-  });
-});
-
-describe("getCurrentBlock", () => {
-  it("returns null with no selection", () => {
-    expect(getCurrentBlock(editorWith("<div>x</div>"))).toBeNull();
-  });
-
-  it("walks up from a text node to its list item", () => {
-    const editor = editorWith("<ul><li>item</li></ul>");
-    const li = editor.querySelector("li")!;
-    placeCaret(li.firstChild!, 1);
-
-    expect(getCurrentBlock(editor)).toBe(li);
-  });
-
-  it("stops at the editor rather than escaping it", () => {
-    const editor = editorWith("text");
-    placeCaret(editor.firstChild!, 1);
-
-    // The caret's only ancestor inside the editor is the editor itself, which
-    // the walk must not return -- callers replace what they get back.
-    expect(getCurrentBlock(editor)).toBeNull();
-  });
-});
-
-describe("isCursorAtBlockStart", () => {
-  it("is false with no selection", () => {
-    expect(isCursorAtBlockStart(editorWith("<div>x</div>"))).toBe(false);
-  });
-
-  it("is true at offset zero of the first text node", () => {
-    const editor = editorWith("<div>hello</div>");
-    placeCaret(editor.firstChild!.firstChild!, 0);
-
-    expect(isCursorAtBlockStart(editor)).toBe(true);
-  });
-
-  it("is false anywhere past the start", () => {
-    const editor = editorWith("<div>hello</div>");
-    placeCaret(editor.firstChild!.firstChild!, 1);
-
-    expect(isCursorAtBlockStart(editor)).toBe(false);
-  });
-
-  it("is false when non-empty content precedes the caret's node", () => {
-    const editor = editorWith("<div><span>lead</span>tail</div>");
-    placeCaret(editor.firstChild!.lastChild!, 0);
-
-    // Offset zero is not the start of the block when a sibling holds text.
-    expect(isCursorAtBlockStart(editor)).toBe(false);
   });
 });
 

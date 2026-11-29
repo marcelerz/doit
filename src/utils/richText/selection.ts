@@ -63,56 +63,6 @@ export function ensureEditable(element: HTMLElement): void {
   element.replaceChildren(document.createElement("br"));
 }
 
-export function getCurrentBlock(editor: HTMLDivElement): HTMLElement | null {
-  const validated = getValidatedSelection(editor);
-  if (!validated) return null;
-
-  let node: Node | null = validated.selection.anchorNode;
-  if (!node) return null;
-
-  // Walk up to find the block-level element
-  while (node && node !== editor) {
-    if (node.nodeType === Node.ELEMENT_NODE) {
-      const el = node as HTMLElement;
-      const display = window.getComputedStyle(el).display;
-      if (display === "block" || display === "list-item" || el.tagName === "LI") {
-        return el;
-      }
-    }
-    node = node.parentNode;
-  }
-  return null;
-}
-
-/** Whether the caret sits at the very start of its block. */
-export function isCursorAtBlockStart(editor: HTMLDivElement): boolean {
-  const validated = getValidatedSelection(editor);
-  if (!validated) return false;
-
-  const { range } = validated;
-  if (range.startOffset !== 0) return false;
-
-  // Check if we're at the very beginning of a block
-  const block = getCurrentBlock(editor);
-  if (!block) return false;
-
-  let node: Node | null = range.startContainer;
-  while (node && node !== block) {
-    const parent: ParentNode | null = node.parentNode;
-    if (!parent) break;
-    // Check if there are any siblings before this node with content
-    let sibling = node.previousSibling;
-    while (sibling) {
-      if (sibling.textContent && sibling.textContent.length > 0) {
-        return false;
-      }
-      sibling = sibling.previousSibling;
-    }
-    node = parent as Node;
-  }
-  return true;
-}
-
 /** Collapse the selection onto one position. */
 function collapseTo(selection: Selection, node: Node, offset: number): void {
   const range = document.createRange();
@@ -250,11 +200,6 @@ export function setSelectionOffsets(editor: HTMLElement, offsets: SelectionOffse
   } catch {
     // A point that cannot hold a caret; leave the selection as it was.
   }
-}
-
-/** The caret at the start of an element's first line. */
-export function placeCaretAtStart(element: HTMLElement): void {
-  setSelectionOffsets(element, { start: 0, end: 0, backward: false });
 }
 
 /** The caret at the end of an element's last line. */

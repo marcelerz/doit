@@ -9,16 +9,6 @@
 import { ensureEditable, getRangeIn, getSelectionOffsets, setSelectionOffsets, type SelectionOffsets } from "./selection";
 import { collectLines, isBlock, type Line } from "./lines";
 
-/** Whether a list item holds nothing but whitespace. */
-export function isListItemEmpty(li: HTMLLIElement): boolean {
-  // For checkbox items, check the span content
-  if (li.classList.contains("checkbox-item")) {
-    const span = li.querySelector("span");
-    return !span || span.textContent?.trim() === "";
-  }
-  return li.textContent?.trim() === "";
-}
-
 // Get the nesting level of a list (0-based)
 export function getListNestingLevel(li: HTMLElement): number {
   let level = 0;
