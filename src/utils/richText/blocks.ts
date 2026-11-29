@@ -354,7 +354,7 @@ function mergeWithNeighbours(element: HTMLElement): HTMLElement {
 }
 
 /** A quote holding bare inline content gets it wrapped in a line div, so lines can join it. */
-function normalizeQuoteLines(element: Element): void {
+export function normalizeQuoteLines(element: Element): void {
   if (element.tagName !== "BLOCKQUOTE") return;
   const lines = collectLines(element as HTMLElement).filter((line) => line.block === element);
   for (const line of lines.reverse()) {
@@ -485,7 +485,7 @@ export function setBlockType(editor: HTMLElement, type: BlockType, options: SetB
 }
 
 /** The caret's line and where it starts, for the collapsed caret's offset. */
-function caretLine(lines: Line[], offset: number): { line: Line; base: number } | null {
+export function caretLine(lines: Line[], offset: number): { line: Line; base: number } | null {
   let base = 0;
   for (const line of lines) {
     if (offset <= base + line.length) return { line, base };

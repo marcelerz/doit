@@ -245,6 +245,49 @@ describe("submitting with Enter", () => {
     expect(onSubmit).not.toHaveBeenCalled();
     expect(editor().innerHTML).toBe("<div>text</div>");
   });
+
+  it("adds a list item on Shift+Enter, the only way to make one in a comment", () => {
+    const { onSubmit } = setup();
+    typeInto("<ul><li>first</li></ul>");
+    caretAt(5);
+
+    fireEvent.keyDown(editor(), { key: "Enter", shiftKey: true });
+
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(editor().querySelectorAll("li")).toHaveLength(2);
+  });
+
+  it("posts nothing while an input method is composing, whose Enter confirms a word", () => {
+    const { onSubmit } = setup();
+    typeInto("<div>kana</div>");
+
+    fireEvent.keyDown(editor(), { key: "Enter", isComposing: true });
+    fireEvent.keyDown(editor(), { key: "Enter", keyCode: 229 });
+
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(editor().innerHTML).toBe("<div>kana</div>");
+  });
+});
+
+describe("Enter in a note", () => {
+  it("makes Shift+Enter in a list item a line break in that item, not a new item", () => {
+    render(<RichTextEditor value="<ul><li>first</li></ul>" onChange={jest.fn()} alwaysEditable />);
+    caretAt(5);
+
+    fireEvent.keyDown(editor(), { key: "Enter", shiftKey: true });
+
+    expect(editor().innerHTML).toBe("<ul><li>first<br><br></li></ul>");
+  });
+
+  it("deletes a selection before splitting", () => {
+    render(<RichTextEditor value="<ul><li>alpha</li></ul>" onChange={jest.fn()} alwaysEditable />);
+    const text = editor().querySelector("li")!.firstChild!;
+    window.getSelection()!.setBaseAndExtent(text, 1, text, 3);
+
+    fireEvent.keyDown(editor(), { key: "Enter" });
+
+    expect(editor().innerHTML).toBe("<ul><li>a</li><li>ha</li></ul>");
+  });
 });
 
 describe("pasting", () => {

@@ -13,146 +13,221 @@ import {
   getCurrentBlock,
   isCursorAtBlockStart,
   placeCaretAtStart,
+  getRangeIn,
+  getSelectionOffsets,
+  setSelectionOffsets,
 } from "./selection";
 import {
-  isListItemEmpty,
   getListNestingLevel,
   createBulletListItem,
   createCheckboxListItem,
   synchronizeCheckboxState,
+  caretLine,
+  isListKind,
+  isolateLine,
+  lineTypeOf,
+  normalizeQuoteLines,
 } from "./blocks";
+import { collectLines, type Line } from "./lines";
 
 export { synchronizeCheckboxState } from "./blocks";
 
-// Handle Enter key in lists
-export function handleListEnter(editor: HTMLDivElement): boolean {
-  const block = getCurrentBlock(editor);
-  if (!block) return false;
+/** The collapsed caret's line, where that line starts, and the caret's offset. */
+function caretAt(editor: HTMLElement): { line: Line; base: number; offset: number } | null {
+  const offsets = getSelectionOffsets(editor);
+  if (!offsets || offsets.start !== offsets.end) return null;
+  const found = caretLine(collectLines(editor), offsets.start);
+  return found ? { ...found, offset: offsets.start } : null;
+}
 
-  // Check if we're in a list item
-  const li = block.tagName === "LI" ? block as HTMLLIElement : block.closest("li");
-  if (!li) return false;
+function caretTo(editor: HTMLElement, offset: number): void {
+  setSelectionOffsets(editor, { start: offset, end: offset, backward: false });
+}
 
-  const list = li.parentElement;
-  if (!list || (list.tagName !== "UL" && list.tagName !== "OL")) return false;
+const isList = (node: Node) => node.nodeName === "UL" || node.nodeName === "OL";
 
-  const validated = getValidatedSelection(editor);
-  if (!validated) return false;
-
-  const { selection } = validated;
-  const isChecklist = list.classList.contains("checklist");
-  const isEmpty = isListItemEmpty(li as HTMLLIElement);
-
-  // If the list item is empty and there are OTHER items, exit the list
-  // But if it's the only item, just create a new item (don't remove the list)
-  if (isEmpty && list.children.length > 1) {
-    // Create a new paragraph after the list
-    const p = document.createElement("div");
-    const br = document.createElement("br");
-    p.appendChild(br);
-
-    // Remove the empty item and insert paragraph after list
-    li.remove();
-    list.insertAdjacentElement("afterend", p);
-
-    // Position cursor in the new paragraph
-    const newRange = document.createRange();
-    newRange.setStart(p, 0);
-    newRange.collapse(true);
-    selection.removeAllRanges();
-    selection.addRange(newRange);
-    return true;
+/** An item whose own line has nothing in it gets a <br> there, ahead of any sub-list. */
+function ensureItemLine(li: HTMLLIElement): void {
+  const span = li.classList.contains("checkbox-item") ? li.querySelector<HTMLElement>(":scope > span") : null;
+  if (span) {
+    ensureEditable(span);
+    return;
   }
+  const own = Array.from(li.childNodes).filter((child) => !isList(child));
+  const hasLine = own.some((child) => (child.textContent ?? "") !== "" || child.nodeName === "BR");
+  if (!hasLine) {
+    own.forEach((child) => child.remove());
+    li.insertBefore(document.createElement("br"), li.firstChild);
+  }
+}
 
-  // Create a new list item of the same type
-  const newLi = isChecklist
-    ? createCheckboxListItem("", false)
-    : createBulletListItem("");
+/** Split an item at the caret: the tail, sub-lists included, goes into a new item after it. */
+function splitItem(li: HTMLLIElement, at: { node: Node; offset: number }): void {
+  const range = document.createRange();
+  range.setStart(at.node, at.offset);
+  range.setEnd(li, li.childNodes.length);
+  const tail = range.extractContents();
 
-  // Insert after current item
-  li.insertAdjacentElement("afterend", newLi);
-
-  // Position cursor in the new item
-  const newRange = document.createRange();
-  if (isChecklist) {
-    const span = newLi.querySelector("span");
-    if (span) {
-      // Add a BR to the span to ensure it's editable
-      if (!span.firstChild) {
-        const br = document.createElement("br");
-        span.appendChild(br);
+  const checklist = li.classList.contains("checkbox-item");
+  const next = checklist ? createCheckboxListItem("", false) : createBulletListItem("");
+  if (checklist) {
+    const span = next.querySelector("span")!;
+    for (const node of Array.from(tail.childNodes)) {
+      if (node.nodeName === "SPAN") {
+        while (node.firstChild) span.appendChild(node.firstChild);
+      } else if (isList(node)) {
+        next.appendChild(node);
+      } else if (node.nodeName !== "INPUT") {
+        span.appendChild(node);
       }
-      newRange.setStart(span, 0);
-    } else {
-      newRange.setStart(newLi, newLi.childNodes.length);
     }
   } else {
-    // Add a text node or BR to ensure it's editable
-    if (!newLi.firstChild) {
-      const br = document.createElement("br");
-      newLi.appendChild(br);
-    }
-    newRange.setStart(newLi, 0);
+    next.appendChild(tail);
   }
-  newRange.collapse(true);
-  selection.removeAllRanges();
-  selection.addRange(newRange);
+  li.after(next);
+  ensureItemLine(li);
+  ensureItemLine(next);
+}
+
+/** Split a block at the caret into itself and a new div holding the tail. */
+function splitIntoDiv(block: HTMLElement, at: { node: Node; offset: number }): HTMLDivElement {
+  const range = document.createRange();
+  range.setStart(at.node, at.offset);
+  range.setEnd(block, block.childNodes.length);
+  const div = document.createElement("div");
+  div.appendChild(range.extractContents());
+  block.after(div);
+  ensureEditable(block);
+  ensureEditable(div);
+  return div;
+}
+
+/**
+ * Delete the selection the way the browser would, so the items or blocks on
+ * either side join; with no editing commands (jsdom), remove the range.
+ */
+export function deleteSelection(editor: HTMLElement): void {
+  const range = getRangeIn(editor);
+  if (!range || range.collapsed) return;
+  const deleted = typeof document.execCommand === "function" && document.execCommand("delete");
+  if (!deleted) range.deleteContents();
+}
+
+/**
+ * A line break inside the current block, for Shift+Enter. Left to the
+ * browser, WebKit makes a new list item instead.
+ */
+export function insertLineBreak(editor: HTMLElement): boolean {
+  const range = getRangeIn(editor);
+  if (!range) return false;
+  if (typeof document.execCommand === "function" && document.execCommand("insertLineBreak")) return true;
+
+  // No editing commands (jsdom): a <br>, and a second one when it ends its
+  // block, since a trailing <br> alone does not show a new line.
+  range.deleteContents();
+  const br = document.createElement("br");
+  range.insertNode(br);
+  let next: Node | null = br.nextSibling;
+  while (next && next.nodeType === Node.TEXT_NODE && (next as Text).data === "") next = next.nextSibling;
+  if (!next) br.after(document.createElement("br"));
+  const selection = window.getSelection();
+  if (selection) {
+    const after = document.createRange();
+    after.setStartAfter(br);
+    after.collapse(true);
+    selection.removeAllRanges();
+    selection.addRange(after);
+  }
   return true;
 }
 
-// Handle Enter key in blockquote
-export function handleBlockquoteEnter(editor: HTMLDivElement): boolean {
-  const block = getCurrentBlock(editor);
-  if (!block) return false;
+/**
+ * What Enter does on a list item, a heading or a quote line. False means a
+ * plain line or a selection, which the browser handles (the editor deletes a
+ * selection before calling this).
+ *
+ * - An item, heading or quote line splits at the caret; the tail of a heading
+ *   becomes a paragraph, a new checklist item starts unticked, and an item's
+ *   sub-list travels with the tail.
+ * - At the start of a non-empty item or heading, the new line goes above and
+ *   the caret stays with the text.
+ * - An empty item leaves the list where it is -- a nested one steps out one
+ *   level first -- and an empty quote line leaves the quote.
+ *
+ * These used to add a line after the block wherever the caret was, never
+ * split anything, and send the line after an emptied nested item into its
+ * parent item, where every block typed afterwards stayed nested.
+ */
+export function handleEnter(editor: HTMLDivElement): boolean {
+  const found = caretAt(editor);
+  if (!found) return false;
+  const { line, base, offset } = found;
+  const type = lineTypeOf(line, editor);
+  const empty = line.length === 0;
+  const atStart = offset === base;
+  const range = getRangeIn(editor);
+  if (!range) return false;
+  const caret = { node: range.startContainer, offset: range.startOffset };
 
-  const blockquote = block.tagName === "BLOCKQUOTE" ? block : block.closest("blockquote");
-  if (!blockquote) return false;
-
-  // If empty, exit blockquote
-  if (blockquote.textContent?.trim() === "") {
-    const validated = getValidatedSelection(editor);
-    if (!validated) return false;
-
-    const { selection } = validated;
-    const p = document.createElement("div");
-    ensureEditable(p);
-    blockquote.replaceWith(p);
-
-    const newRange = document.createRange();
-    newRange.setStart(p, 0);
-    newRange.collapse(true);
-    selection.removeAllRanges();
-    selection.addRange(newRange);
+  if (isListKind(type)) {
+    const li = line.block as HTMLLIElement;
+    if (empty) {
+      if (getListNestingLevel(li) > 0) {
+        handleListIndent(editor, false);
+        caretTo(editor, offset);
+        return true;
+      }
+      isolateLine(editor, line);
+      caretTo(editor, offset);
+      return true;
+    }
+    if (atStart) {
+      const above = type === "checklist" ? createCheckboxListItem("", false) : createBulletListItem("");
+      li.before(above);
+      ensureItemLine(above);
+      caretTo(editor, offset + 1);
+      return true;
+    }
+    splitItem(li, caret);
+    caretTo(editor, offset + 1);
     return true;
   }
 
-  // Otherwise let default behavior handle it (creates new line inside blockquote)
+  if (/^h[1-4]$/.test(type)) {
+    const heading = line.block;
+    if (atStart && !empty) {
+      const above = document.createElement("div");
+      above.appendChild(document.createElement("br"));
+      heading.before(above);
+    } else {
+      splitIntoDiv(heading, caret);
+    }
+    caretTo(editor, offset + 1);
+    return true;
+  }
+
+  if (type === "quote") {
+    if (empty) {
+      isolateLine(editor, line);
+      caretTo(editor, offset);
+      return true;
+    }
+    if (line.block.tagName === "BLOCKQUOTE") {
+      // Legacy quotes hold their text bare; give each line a div first.
+      normalizeQuoteLines(line.block);
+      caretTo(editor, offset);
+      const again = caretAt(editor);
+      const retry = getRangeIn(editor);
+      if (!again || !retry || again.line.block.tagName === "BLOCKQUOTE") return false;
+      splitIntoDiv(again.line.block, { node: retry.startContainer, offset: retry.startOffset });
+    } else {
+      splitIntoDiv(line.block, caret);
+    }
+    caretTo(editor, offset + 1);
+    return true;
+  }
+
   return false;
-}
-
-// Handle Enter key in headers
-export function handleHeaderEnter(editor: HTMLDivElement): boolean {
-  const block = getCurrentBlock(editor);
-  if (!block) return false;
-
-  const headerTags = ["H1", "H2", "H3", "H4"];
-  if (!headerTags.includes(block.tagName)) return false;
-
-  // Create a new paragraph after the header
-  const validated = getValidatedSelection(editor);
-  if (!validated) return false;
-
-  const { selection } = validated;
-  const p = document.createElement("div");
-  ensureEditable(p);
-  block.insertAdjacentElement("afterend", p);
-
-  const newRange = document.createRange();
-  newRange.setStart(p, 0);
-  newRange.collapse(true);
-  selection.removeAllRanges();
-  selection.addRange(newRange);
-  return true;
 }
 
 /**

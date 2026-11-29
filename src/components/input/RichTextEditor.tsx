@@ -12,9 +12,9 @@ import {
 } from "@/utils/richText/selection";
 import { applyMarkdownTrigger, setBlockType, type BlockType } from "@/utils/richText/blocks";
 import {
-  handleListEnter,
-  handleBlockquoteEnter,
-  handleHeaderEnter,
+  handleEnter,
+  deleteSelection,
+  insertLineBreak,
   handleListBackspace,
   handleBlockquoteBackspace,
   handleHeaderBackspace,
@@ -784,6 +784,11 @@ export default function RichTextEditor({
               setShowLinkInput(false);
             }}
           onKeyDown={(e) => {
+            // While an input method is composing, Enter and Space confirm its
+            // text; acting on them here would post a comment or start a list
+            // halfway through a word.
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+
             // Handle formatting shortcuts
             if (e.key === "b" && (e.metaKey || e.ctrlKey)) {
               e.preventDefault();
@@ -862,13 +867,19 @@ export default function RichTextEditor({
                 return;
               }
 
-              // Handle Enter in structured elements (without onSubmit or with modifiers)
-              if (editorRef.current && !onSubmit) {
-                const handled =
-                  handleListEnter(editorRef.current) ||
-                  handleBlockquoteEnter(editorRef.current) ||
-                  handleHeaderEnter(editorRef.current);
-                if (handled) {
+              // Shift+Enter in a note is a line break in the current block.
+              if (!onSubmit && e.shiftKey && editorRef.current) {
+                e.preventDefault();
+                if (insertLineBreak(editorRef.current)) emitChange();
+                return;
+              }
+
+              // In a box that posts on Enter, Shift+Enter is what Enter is in
+              // a note -- the only way to add a list item there.
+              const structured = onSubmit ? e.shiftKey && !e.ctrlKey && !e.metaKey : true;
+              if (editorRef.current && structured) {
+                deleteSelection(editorRef.current);
+                if (handleEnter(editorRef.current)) {
                   e.preventDefault();
                   emitChange();
                   return;

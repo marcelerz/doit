@@ -136,4 +136,83 @@ test.describe("Rich text: blocks", () => {
       await expect(body.locator("li.checkbox-item span")).toHaveText("done");
     });
   });
+
+  test.describe("Enter", () => {
+    test("splits a list item at the caret", async ({ page, todoApp }) => {
+      const body = await openNoteBody(page, todoApp);
+      await page.keyboard.type("- hello world", { delay: 15 });
+      for (let i = 0; i < 6; i++) await page.keyboard.press("ArrowLeft");
+      await page.keyboard.press("Enter");
+
+      expect(await editorMarkup(body)).toBe("<ul><li>hello</li><li>| world</li></ul>");
+    });
+
+    test("an empty nested item steps out, then leaves, and what follows is not nested", async ({ page, todoApp }) => {
+      const body = await openNoteBody(page, todoApp);
+      await setEditorMarkup(body, "<ul><li>a<ul><li>b|</li></ul></li></ul>");
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("Enter");
+      await page.keyboard.type("1. first", { delay: 15 });
+
+      expect(await editorMarkup(body)).toBe("<ul><li>a<ul><li>b</li></ul></li></ul><ol><li>first|</li></ol>");
+    });
+
+    test("in a quote makes a new line in the same quote; on an empty line it leaves", async ({ page, todoApp }) => {
+      const body = await openNoteBody(page, todoApp);
+      await page.keyboard.type("> one", { delay: 15 });
+      await page.keyboard.press("Enter");
+      await page.keyboard.type("two", { delay: 15 });
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("Enter");
+      await page.keyboard.type("after", { delay: 15 });
+
+      expect(await editorMarkup(body)).toBe("<blockquote><div>one</div><div>two</div></blockquote><div>after|</div>");
+    });
+
+    test("splits a heading, and at its start adds the line above", async ({ page, todoApp }) => {
+      const body = await openNoteBody(page, todoApp);
+      await page.keyboard.type("# Head line", { delay: 15 });
+      for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowLeft");
+      await page.keyboard.press("Enter");
+      expect(await editorMarkup(body)).toBe("<h1>Head</h1><div>| line</div>");
+
+      await setEditorMarkup(body, "<h1>|Title</h1>");
+      await page.keyboard.press("Enter");
+      await page.keyboard.type("x");
+      expect(await editorMarkup(body)).toBe("<div><br></div><h1>x|Title</h1>");
+    });
+
+    test("with text selected across items deletes it first", async ({ page, todoApp }) => {
+      const body = await openNoteBody(page, todoApp);
+      await setEditorMarkup(body, "<ul><li>al{pha</li><li>be}ta</li></ul>");
+
+      await page.keyboard.press("Enter");
+
+      await expect(body.locator("li")).toHaveText(["al", "ta"]);
+    });
+
+    test("Shift+Enter in a note's list item is a line break in that item", async ({ page, todoApp }) => {
+      const body = await openNoteBody(page, todoApp);
+      await page.keyboard.type("- a", { delay: 15 });
+      await page.keyboard.press("Shift+Enter");
+      await page.keyboard.type("b", { delay: 15 });
+
+      await expect(body.locator("li")).toHaveCount(1);
+      await expect(body.locator("li br")).toHaveCount(1);
+    });
+
+    test("Shift+Enter in a comment list adds an item; Enter posts the comment", async ({ page, todoApp }) => {
+      await openNoteBody(page, todoApp);
+      const comment = page.getByTestId("rich-text-editor").last();
+      await comment.click();
+      await page.keyboard.type("- a", { delay: 15 });
+      await page.keyboard.press("Shift+Enter");
+      await page.keyboard.type("b", { delay: 15 });
+      expect(await editorMarkup(comment)).toBe("<ul><li>a</li><li>b|</li></ul>");
+
+      await page.keyboard.press("Enter");
+      await expect(comment).toHaveText("");
+    });
+  });
 });

@@ -13,9 +13,7 @@
 
 import {
   synchronizeCheckboxState,
-  handleListEnter,
-  handleBlockquoteEnter,
-  handleHeaderEnter,
+  handleEnter,
   handleListBackspace,
   handleBlockquoteBackspace,
   handleHeaderBackspace,
@@ -24,6 +22,7 @@ import {
   toggleCheckboxInHtml,
 } from "../keyHandlers";
 import { createCheckboxListItem } from "../blocks";
+import { editorWith as markupEditor, markup } from "@/__tests__/helpers/richTextMarkup";
 
 function editorWith(html: string): HTMLDivElement {
   const editor = document.createElement("div");
@@ -54,9 +53,7 @@ describe("handlers decline what is not theirs", () => {
   it("all return false with no selection", () => {
     const editor = editorWith("<ul><li>a</li></ul>");
 
-    expect(handleListEnter(editor)).toBe(false);
-    expect(handleBlockquoteEnter(editor)).toBe(false);
-    expect(handleHeaderEnter(editor)).toBe(false);
+    expect(handleEnter(editor)).toBe(false);
     expect(handleListBackspace(editor)).toBe(false);
     expect(handleBlockquoteBackspace(editor)).toBe(false);
     expect(handleHeaderBackspace(editor)).toBe(false);
@@ -67,7 +64,7 @@ describe("handlers decline what is not theirs", () => {
     const editor = editorWith("<div>plain</div>");
     caretIn(editor, "div", 0);
 
-    expect(handleListEnter(editor)).toBe(false);
+    expect(handleEnter(editor)).toBe(false);
     expect(handleListBackspace(editor)).toBe(false);
     expect(handleListIndent(editor, true)).toBe(false);
   });
@@ -76,49 +73,62 @@ describe("handlers decline what is not theirs", () => {
     const editor = editorWith("<ul><li>a</li></ul>");
     caretIn(editor, "li", 0);
 
-    expect(handleBlockquoteEnter(editor)).toBe(false);
-    expect(handleHeaderEnter(editor)).toBe(false);
   });
 });
 
-describe("handleListEnter", () => {
-  it("adds a sibling item after a non-empty one", () => {
-    const editor = editorWith("<ul><li>first</li></ul>");
-    caretIn(editor, "li", 5);
+describe("handleEnter", () => {
+  const CHECK = (text: string, checked = false) =>
+    checked
+      ? `<li class="checkbox-item" data-checked="true"><input type="checkbox" checked="checked"><span class="checkbox-checked">${text}</span></li>`
+      : `<li class="checkbox-item" data-checked="false"><input type="checkbox"><span>${text}</span></li>`;
+  const enter = (source: string) => {
+    const editor = markupEditor(source);
+    expect(handleEnter(editor)).toBe(true);
+    return markup(editor);
+  };
 
-    expect(handleListEnter(editor)).toBe(true);
-    expect(editor.querySelectorAll("li")).toHaveLength(2);
+  it.each([
+    ["splits an item at the caret", "<ul><li>Hello| world</li></ul>", "<ul><li>Hello</li><li>| world</li></ul>"],
+    ["adds an item after the last one", "<ul><li>first|</li></ul>", "<ul><li>first</li><li>|<br></li></ul>"],
+    ["adds an empty item above, at the start of one", "<ul><li>|Hello</li></ul>", "<ul><li><br></li><li>|Hello</li></ul>"],
+    ["takes the sub-list along with the tail", "<ul><li>a|b<ul><li>c</li></ul></li></ul>", "<ul><li>a</li><li>|b<ul><li>c</li></ul></li></ul>"],
+    ["splits a checklist item, the new one unticked", `<ul class="checklist">${CHECK("ta|sk", true)}</ul>`, `<ul class="checklist">${CHECK("ta", true)}${CHECK("|sk")}</ul>`],
+    ["adds an unticked item above a ticked one", `<ul class="checklist">${CHECK("|done", true)}</ul>`, `<ul class="checklist">${CHECK("<br>")}${CHECK("|done", true)}</ul>`],
+    ["splits a numbered item", "<ol><li>on|e</li></ol>", "<ol><li>on</li><li>|e</li></ol>"],
+  ])("in a list: %s", (_label, source, expected) => {
+    expect(enter(source)).toBe(expected);
   });
 
-  it("leaves the list when the empty item is not the only one", () => {
-    const editor = editorWith("<ul><li>first</li><li></li></ul>");
-    caretIn(editor, "li:last-child", 0);
-
-    expect(handleListEnter(editor)).toBe(true);
-    expect(editor.querySelectorAll("li")).toHaveLength(1);
-    expect(editor.querySelector("ul + div")).not.toBeNull();
+  it.each([
+    ["the last empty item becomes a paragraph after the list", "<ul><li>first</li><li>|<br></li></ul>", "<ul><li>first</li></ul><div>|<br></div>"],
+    ["the only, empty item removes the list", "<ul><li>|<br></li></ul>", "<div>|<br></div>"],
+    ["an empty middle item splits the list where it was", "<ul><li>a</li><li>|<br></li><li>c</li></ul>", "<ul><li>a</li></ul><div>|<br></div><ul><li>c</li></ul>"],
+    ["an empty nested item steps out one level", "<ul><li>a<ul><li>|<br></li></ul></li></ul>", "<ul><li>a</li><li>|<br></li></ul>"],
+    ["an empty checklist item leaves too", `<ul class="checklist">${CHECK("a")}${CHECK("|<br>")}</ul>`, `<ul class="checklist">${CHECK("a")}</ul><div>|<br></div>`],
+  ])("leaving a list: %s", (_label, source, expected) => {
+    expect(enter(source)).toBe(expected);
   });
 
-  it("keeps a one-item list alive rather than deleting it", () => {
-    const editor = editorWith("<ul><li></li></ul>");
-    caretIn(editor, "li", 0);
-
-    // Enter on the only empty item adds a second one. Exiting here would
-    // delete the list the user just created by typing "- ".
-    expect(handleListEnter(editor)).toBe(true);
-    expect(editor.querySelector("ul")).not.toBeNull();
-    expect(editor.querySelectorAll("li")).toHaveLength(2);
+  it.each([
+    ["splits a heading, the tail a paragraph", "<h2>Big| title</h2>", "<h2>Big</h2><div>| title</div>"],
+    ["starts a paragraph after a heading", "<h1>Title|</h1>", "<h1>Title</h1><div>|<br></div>"],
+    ["adds a paragraph above, at the start of a heading", "<h2>|Title</h2>", "<div><br></div><h2>|Title</h2>"],
+    ["splits a quote line, staying in the quote", "<blockquote><div>one|two</div></blockquote>", "<blockquote><div>one</div><div>|two</div></blockquote>"],
+    ["splits a legacy one-line quote into lines", "<blockquote>quo|ted</blockquote>", "<blockquote><div>quo</div><div>|ted</div></blockquote>"],
+    ["leaves the quote from its empty last line", "<blockquote><div>a</div><div>|<br></div></blockquote>", "<blockquote><div>a</div></blockquote><div>|<br></div>"],
+    ["turns a quote with nothing in it back into a paragraph", "<blockquote><div>|<br></div></blockquote>", "<div>|<br></div>"],
+  ])("%s", (_label, source, expected) => {
+    expect(enter(source)).toBe(expected);
   });
 
-  it("carries the checkbox shape into the new item", () => {
-    const editor = editorWith("<ul class='checklist'></ul>");
-    editor.querySelector("ul")!.appendChild(createCheckboxListItem("task"));
-    caretIn(editor, "li span", 4);
+  it.each([
+    ["a plain paragraph", "<div>pl|ain</div>"],
+    ["a selection, which the caller deletes first", "<ul><li>{a}b</li></ul>"],
+  ])("leaves %s to the browser", (_label, source) => {
+    const editor = markupEditor(source);
 
-    expect(handleListEnter(editor)).toBe(true);
-    const items = editor.querySelectorAll("li.checkbox-item");
-    expect(items).toHaveLength(2);
-    expect(items[1].getAttribute("data-checked")).toBe("false");
+    expect(handleEnter(editor)).toBe(false);
+    expect(markup(editor)).toBe(source);
   });
 });
 
@@ -159,25 +169,7 @@ describe("handleListBackspace", () => {
   });
 });
 
-describe("handleBlockquoteEnter and handleBlockquoteBackspace", () => {
-  it("leaves Enter mid-quote to the browser, so the quote keeps growing", () => {
-    const editor = editorWith("<blockquote>quoted</blockquote>");
-    caretIn(editor, "blockquote", 6);
-
-    // Unlike a heading, a blockquote is meant to span lines -- only an empty
-    // one means "I am done quoting".
-    expect(handleBlockquoteEnter(editor)).toBe(false);
-    expect(editor.querySelector("blockquote")).not.toBeNull();
-  });
-
-  it("Enter on an empty quote exits it", () => {
-    const editor = editorWith("<blockquote>  </blockquote>");
-    caretIn(editor, "blockquote", 0);
-
-    expect(handleBlockquoteEnter(editor)).toBe(true);
-    expect(editor.querySelector("blockquote")).toBeNull();
-  });
-
+describe("handleBlockquoteBackspace", () => {
   it("Backspace at the start unwraps the blockquote", () => {
     const editor = editorWith("<blockquote>quoted</blockquote>");
     caretIn(editor, "blockquote", 0);
@@ -196,16 +188,7 @@ describe("handleBlockquoteEnter and handleBlockquoteBackspace", () => {
   });
 });
 
-describe("handleHeaderEnter and handleHeaderBackspace", () => {
-  it("Enter after a heading starts a paragraph, not another heading", () => {
-    const editor = editorWith("<h2>Title</h2>");
-    caretIn(editor, "h2", 5);
-
-    expect(handleHeaderEnter(editor)).toBe(true);
-    expect(editor.querySelector("h2 + div")).not.toBeNull();
-    expect(editor.querySelectorAll("h2")).toHaveLength(1);
-  });
-
+describe("handleHeaderBackspace", () => {
   it("Backspace at the start unwraps the heading, keeping the text", () => {
     const editor = editorWith("<h2>Title</h2>");
     caretIn(editor, "h2", 0);
