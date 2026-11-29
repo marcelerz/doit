@@ -17,7 +17,7 @@ npx playwright install webkit firefox    # only for npm run test:browsers
 | --- | --- | --- |
 | `npm run test:smoke` | The smoke specs: `smoke-tests` (desktop Chrome) and `smoke-mobile` (a phone profile, `mobile.spec.ts` only) | `next dev` |
 | `npm run test:visual` | `visual.spec.ts`: sixteen screenshots compared with committed baselines | `next dev` |
-| `npm run test:browsers` | Three smoke specs in WebKit and Firefox: task creation, the rich-text editor, settings and storage | `next dev` |
+| `npm run test:browsers` | Some smoke specs in WebKit and Firefox: task creation, every `rich-text-*` spec, settings and storage | `next dev` |
 | `npm run test:pwa` | Offline reload and the update prompt | the static export, built first |
 | `npm run test:e2e` | Every project in `playwright.config.ts`, so it needs all three browsers | `next dev` |
 
@@ -62,7 +62,8 @@ run are local too.
 e2e/
 ├── fixtures/
 │   ├── todo-app.fixture.ts   # Page helpers, and the two test objects below
-│   └── smoke-helpers.ts      # clearAppStorage and resetAppStorage
+│   ├── smoke-helpers.ts      # clearAppStorage and resetAppStorage
+│   └── rich-text.ts          # Open an editor; read and set its content with the caret marked
 ├── smoke/
 │   ├── accessibility-keyboard.spec.ts
 │   ├── backup-restore.spec.ts
@@ -239,8 +240,11 @@ git diff --stat e2e/visual.spec.ts-snapshots
 
 ## The other browsers
 
-`npm run test:browsers` runs the three specs listed in `CROSS_BROWSER_SPECS` in
-`playwright.config.ts`. Two things are particular to Firefox:
+`npm run test:browsers` runs the specs listed in `CROSS_BROWSER_SPECS` in
+`playwright.config.ts`; a new `rich-text-*.spec.ts` is picked up by its name. The
+rich-text specs read the editor back with `editorMarkup()` from
+`e2e/fixtures/rich-text.ts`: the HTML with `|` where the caret is and `{` `}` around a
+selection, the same convention the unit tests use. Two things are particular to Firefox:
 
 - At startup the app asks for persistent storage and waits for the answer. Firefox
   answers with a prompt, which a test cannot click, so the project sets two Firefox

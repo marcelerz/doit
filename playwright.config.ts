@@ -12,13 +12,14 @@ const PORT = process.env.PLAYWRIGHT_PORT ?? "3000";
 const BASE_URL = `http://localhost:${PORT}`;
 
 /**
- * The smoke specs that also run in WebKit and Firefox: task creation, the
- * rich-text editor, and settings with storage. Those are the areas where the
- * engines differ most -- contenteditable, IndexedDB and persistence.
+ * The smoke specs that also run in WebKit and Firefox: task creation, every
+ * rich-text spec, and settings with storage. Those are the areas where the
+ * engines differ most -- contenteditable, IndexedDB and persistence. A new
+ * rich-text-*.spec.ts joins automatically.
  */
 const CROSS_BROWSER_SPECS = [
   "**/crud-workflow.spec.ts",
-  "**/rich-text-editor.spec.ts",
+  "**/rich-text-*.spec.ts",
   "**/persistence-settings.spec.ts",
 ];
 
