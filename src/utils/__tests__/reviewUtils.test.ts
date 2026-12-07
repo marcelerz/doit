@@ -99,6 +99,14 @@ describe("getWeekPeriod", () => {
     expect(period.end).toBe("2026-01-17");
   });
 
+  it("puts a Sunday in the week that began the Monday before", () => {
+    // 2026-01-18 is a Sunday. The tests that start from today reach this case
+    // only on a Sunday, so the coverage floor passed or failed by weekday.
+    const period = getWeekPeriod(new Date(2026, 0, 18), MONDAY);
+    expect(period.start).toBe("2026-01-12");
+    expect(period.end).toBe("2026-01-18");
+  });
+
   it("does not mutate the date it was given", () => {
     const input = new Date(2026, 0, 15, 9, 0);
     const before = input.getTime();

@@ -78,6 +78,14 @@ describe("ganttScheduler", () => {
   // Reset singleton before each test to ensure isolation
   beforeEach(() => {
     resetSettingsModel_DONOTUSE();
+    // The scheduler plans from now. On the real clock, which lines these tests
+    // reach depended on the hour, and the coverage floor with them. A Thursday
+    // mid-morning is inside working hours.
+    jest.useFakeTimers({ now: new Date(2026, 0, 15, 10, 0) });
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
   });
 
   describe("parseTime", () => {

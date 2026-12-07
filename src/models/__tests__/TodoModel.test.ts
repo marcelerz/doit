@@ -1074,6 +1074,20 @@ describe("TodoModel", () => {
       expect(model.dueDateDisplay).toBe("Today evening");
     });
 
+    it("should show the clock time for today outside the named parts of the day", () => {
+      // 10pm is after the evening. Before this test only due times that follow
+      // the real clock reached it, so coverage depended on the hour.
+      const today = new Date();
+      today.setHours(22, 0, 0, 0);
+      const todo = createTodo({
+        dueDate: getTimestamp(today.getTime()),
+      });
+      const model = new TodoModel(todo, createTestSettings());
+
+      const time = today.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+      expect(model.dueDateDisplay).toBe(`Today ${time}`);
+    });
+
     it("should return 'Tomorrow' for tomorrow at midnight", () => {
       const tomorrow = new Date();
       tomorrow.setDate(tomorrow.getDate() + 1);
@@ -1132,6 +1146,18 @@ describe("TodoModel", () => {
       const model = new TodoModel(todo, createTestSettings());
 
       expect(model.dueDateDisplay).toBe("2 weeks ago");
+    });
+
+    it("should return 'X months ago' for dates 1-12 months in the past", () => {
+      const past = new Date();
+      past.setDate(past.getDate() - 90);
+      past.setHours(12, 0, 0, 0);
+      const todo = createTodo({
+        dueDate: getTimestamp(past.getTime()),
+      });
+      const model = new TodoModel(todo, createTestSettings());
+
+      expect(model.dueDateDisplay).toBe("3 months ago");
     });
 
     it("should return day name for 2-5 days in future at midnight", () => {

@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.1.270 - 6 December 2026 - The coverage floor no longer depends on when the tests run
+
+The rich-text change raised the global coverage floor to the figure measured early on Sunday
+29 November, with nothing to spare. Part of that figure was reached only on some days or at some
+hours, so `main` failed CI and the deploy on Wednesday 2 December, 0.01 under the floor. No product
+code changes.
+
+### Fixed
+
+- Three files' coverage followed the real clock. Their tests now reach the same lines whenever they
+  run:
+  - **`getWeekPeriod`:** a Sunday in a week that starts on Monday was reached only on a Sunday.
+    A test now checks it with a fixed date.
+  - **`dueDateDisplay`:** a due time outside the named parts of the day was reached only before
+    09:00 or after 21:00. A due date months in the past was reached only through a fixed date in
+    the export tests, which would have dropped out for good on 15 December 2026. A test now
+    checks each.
+  - **The Gantt scheduler:** its tests plan from now, and between 13:00 and 14:00 they missed the
+    lunch break. They now run at a fixed Thursday morning.
+- Checked by running the suite with the clock moved to twelve instants: days of the week, hours,
+  a year end, a month end, a leap day and a daylight-saving change. Before, nine of them failed the
+  floor; now none does.
+
+### Known gaps
+
+- A few lines are still reached only at some hours or dates, such as the "noon" label between
+  12:00 and 14:00. They can only add to the figure, not take from it. A floor raised from a run
+  that caught them would leave too little spare again.
+
 ## 0.1.269 - 29 November 2026 - Rich-text editing: entering, editing and formatting
 
 Typing, editing and formatting in the rich-text editor -- note bodies, task Context, comments and
